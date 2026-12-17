@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5B5BF0"/>
+      <stop offset="1" stop-color="#23206B"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- the terminal that asked -->
+  <rect x="130" y="210" width="580" height="440" rx="52" fill="#0F172A"/>
+  <circle cx="200" cy="274" r="17" fill="#FFFFFF" fill-opacity="0.25"/>
+  <circle cx="252" cy="274" r="17" fill="#FFFFFF" fill-opacity="0.25"/>
+  <circle cx="304" cy="274" r="17" fill="#FFFFFF" fill-opacity="0.25"/>
+  <polyline points="214,392 294,446 214,500" fill="none" stroke="#34D399" stroke-width="40"
+    stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="330" y="478" width="140" height="40" rx="20" fill="#E2E8F0"/>
+  <!-- its name tag, tied on: the string runs under the tag to its hole -->
+  <path d="M 706 300 C 800 350, 780 500, 598 586" fill="none" stroke="#FBBF24" stroke-width="14"
+    stroke-linecap="round"/>
+  <g transform="rotate(-12 730 640)">
+    <rect x="560" y="500" width="340" height="270" rx="44" fill="#FBBF24"/>
+    <circle cx="612" cy="562" r="24" fill="#23206B"/>
+    <rect x="690" y="580" width="170" height="36" rx="18" fill="#7C2D12" fill-opacity="0.85"/>
+    <rect x="690" y="654" width="130" height="36" rx="18" fill="#7C2D12" fill-opacity="0.45"/>
+  </g>
+</svg>

@@ -8,6 +8,10 @@
 	<string>op-whoasked</string>
 	<key>CFBundleExecutable</key>
 	<string>op-whoasked</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.kelsoe.op-whoasked</string>
 	<key>CFBundleInfoDictionaryVersion</key>
