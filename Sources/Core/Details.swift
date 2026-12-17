@@ -29,6 +29,28 @@ public let defaultAppList = """
 
     """
 
+/// Terminal apps the settings window offers as switches when installed. `processAppName` is the app name the box
+/// finds in the process tree when it differs from the app's file name: Rex runs its shells in "Rex Server".
+public let knownTerminals: [(bundleID: String, processAppName: String?)] = [
+    ("com.superlogical.rex", "Rex Server"), ("com.apple.Terminal", nil), ("com.googlecode.iterm2", nil),
+    ("com.mitchellh.ghostty", nil), ("dev.warp.Warp-Stable", nil), ("com.github.wez.wezterm", nil),
+    ("net.kovidgoyal.kitty", nil), ("org.alacritty", nil), ("com.microsoft.VSCode", nil),
+    ("com.todesktop.230313mzl4w4u92", nil), ("dev.zed.Zed", nil),
+]
+
+/// The terminal's name as people know it: "Rex" for the Rex Server app that runs Rex's shells.
+public func terminalName(_ processAppName: String) -> String {
+    processAppName == "Rex Server" ? "Rex" : processAppName
+}
+
+/// The app list with one app turned on or off. Comments and other apps stay as they are.
+public func updatedAppList(_ text: String?, app: String, enabled: Bool) -> String {
+    var lines = (text ?? defaultAppList).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    lines.removeAll { $0.trimmingCharacters(in: .whitespaces) == app }
+    if enabled { lines.insert(app, at: lines.last == "" ? lines.count - 1 : lines.count) }
+    return lines.joined(separator: "\n")
+}
+
 /// What is at the wrapper's install path (~/.local/bin/op).
 public enum WrapperStatus: Equatable {
     case absent, ours, other
