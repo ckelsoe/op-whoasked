@@ -3,15 +3,16 @@
 When the 1Password CLI (`op`) asks for access, the 1Password prompt names only the terminal app, for example "Allow rex to get CLI access". With several sessions open, you cannot tell which one asked. op-whoasked shows a small box beside the prompt that names the session, repo and program that made the request.
 
 ```
-op asks for 1Password access from
-work › deploy-fix
-    Repo  my-service
-  Folder  ~/src/my-service
-  Caller  claude → python3
- Command  op item get
+1Password request from the Rex tab
+deploy-fix
+ Rex session  work
+        Repo  my-service
+      Folder  ~/src/my-service
+      Caller  claude → python3
+     Command  op item get
 ```
 
-In [Rex](https://www.superlogical.com/rex), the heading matches the Rex sidebar: the session, then the tab. A tab you renamed shows its new name. For Claude Code, the box also shows the session name from `/rename` when it differs from the tab name.
+In [Rex](https://www.superlogical.com/rex), the heading is the name of the tab that asked, as the Rex sidebar lists it, so you can tell apart several agents in one session. A tab you renamed shows its new name. The Rex session is the first row. For Claude Code, the box also shows the session name from `/rename` when it differs from the tab name.
 
 ## Install
 

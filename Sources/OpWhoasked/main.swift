@@ -70,7 +70,7 @@ func rex(_ method: String) -> [String: Any]? {
 }
 
 let folder = FileManager.default.currentDirectoryPath
-// In Rex, name the asker as the sidebar does: the session header, then the tab under it. A tab the
+// In Rex, the heading is the tab as the sidebar lists it, so it tells apart agents in one session. A tab the
 // person renamed shows its label; any other tab shows the title its program set.
 let view = rex("session.view")
 let tabWindow = (view?["windows"] as? [[String: Any]])?.first { window in
@@ -81,8 +81,8 @@ let tabWindow = (view?["windows"] as? [[String: Any]])?.first { window in
 let tabName =
     renamedTabLabel(tabWindow?["label"] as? String, windowID: tabWindow?["window_id"] as? String ?? "")
     ?? rex("com.superlogical.terminal.title")?["title"] as? String
-let rexPlace = [view?["label"] as? String, tabName].compactMap { $0?.isEmpty == false ? $0 : nil }
-let asker = rexPlace.isEmpty ? app.name : rexPlace.joined(separator: " › ")
+let rexTab = tabName?.isEmpty == false ? tabName : nil
+let intro = rexTab == nil ? "1Password request from" : "1Password request from the Rex tab"
 
 // Claude Code keeps the session's name (/rename, or the title it made) in the session's transcript.
 func claudeSessionName() -> String? {
@@ -98,6 +98,7 @@ func claudeSessionName() -> String? {
 }
 
 var rows: [(String, String)] = []
+if rexTab != nil, let session = view?["label"] as? String { rows.append(("Rex session", session)) }
 if let claude = claudeSessionName(), claude != tabName { rows.append(("Claude", claude)) }
 if let repo = repoName(from: folder) { rows.append(("Repo", repo)) }
 rows.append(("Folder", folder.hasPrefix(home) ? "~" + folder.dropFirst(home.count) : folder))
@@ -108,15 +109,15 @@ rows.append(("Command", commandSummary(opArgs)))
 
 let font = NSFont.systemFont(ofSize: 13)
 let columns = NSMutableParagraphStyle()
-columns.tabStops = [NSTextTab(textAlignment: .right, location: 64), NSTextTab(textAlignment: .left, location: 74)]
+columns.tabStops = [NSTextTab(textAlignment: .right, location: 84), NSTextTab(textAlignment: .left, location: 94)]
 columns.lineSpacing = 3
 let text = NSMutableAttributedString(
-    string: "op asks for 1Password access from\n",
+    string: intro + "\n",
     attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor(white: 1, alpha: 0.6)])
 text.append(
     NSAttributedString(
-        string: middleTruncated(asker, to: 70),
-        attributes: [.font: NSFont.boldSystemFont(ofSize: 15), .foregroundColor: NSColor.white]))
+        string: middleTruncated(rexTab ?? app.name, to: 50),
+        attributes: [.font: NSFont.boldSystemFont(ofSize: 18), .foregroundColor: NSColor.white]))
 for (key, value) in rows {
     text.append(
         NSAttributedString(
@@ -132,7 +133,7 @@ let size = label.fittingSize
 label.frame = NSRect(x: 14, y: 12, width: size.width, height: size.height)
 let box = NSView(frame: NSRect(x: 0, y: 0, width: size.width + 28, height: size.height + 24))
 box.wantsLayer = true
-box.layer?.backgroundColor = NSColor(white: 0.1, alpha: 0.95).cgColor
+box.layer?.backgroundColor = NSColor(white: 0.1, alpha: 1).cgColor
 box.layer?.borderColor = NSColor(white: 1, alpha: 0.2).cgColor
 box.layer?.borderWidth = 1
 box.layer?.cornerRadius = 12
