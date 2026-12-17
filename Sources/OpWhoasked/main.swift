@@ -1,0 +1,196 @@
+import AppKit
+import Core
+
+// The op wrapper starts this about a second after op, while op still waits (most likely on the
+// 1Password prompt), and kills it when op exits. Usage: op-whoasked -- <op arguments>
+// Without "--" it runs as an app: the settings window, or with --check-updates a quiet update check.
+let launchArgs = Array(CommandLine.arguments.dropFirst())
+if launchArgs.first != "--" { AppMode.run(checkOnly: launchArgs.first == "--check-updates") }
+
+let opArgs = Array(CommandLine.arguments.drop(while: { $0 != "--" }).dropFirst())
+let env = ProcessInfo.processInfo.environment
+let home = FileManager.default.homeDirectoryForCurrentUser.path
+
+// MARK: Who is asking
+
+func parent(of pid: pid_t) -> (ppid: pid_t, name: String)? {
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+    let name = withUnsafeBytes(of: info.kp_proc.p_comm) {
+        String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+    }
+    return (info.kp_eproc.e_ppid, name)
+}
+
+func executablePath(_ pid: pid_t) -> String? {
+    var buffer = [CChar](repeating: 0, count: 4096)
+    guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+    return String(decoding: buffer.prefix(while: { $0 != 0 }).map(UInt8.init), as: UTF8.self)
+}
+
+// Walk to launchd. The app is the outermost one, so Python.app or a helper app under a terminal never wins.
+var names: [String] = []
+var app: (name: String, depth: Int)?
+var pid = getppid()
+while pid > 1, let proc = parent(of: pid) {
+    if let path = executablePath(pid), let name = appName(fromExecutablePath: path) { app = (name, names.count) }
+    names.append(proc.name)
+    pid = proc.ppid
+}
+guard let app else { exit(0) }
+
+let allowed = (try? String(contentsOf: appListURL, encoding: .utf8)).map(allowedApps(fromList:)) ?? defaultAllowedApps
+guard allowed.contains(app.name) else { exit(0) }
+
+func repoName(from folder: String) -> String? {
+    var url = URL(fileURLWithPath: folder)
+    while url.path != "/" {
+        if FileManager.default.fileExists(atPath: url.appendingPathComponent(".git").path) {
+            return url.lastPathComponent
+        }
+        url.deleteLastPathComponent()
+    }
+    return nil
+}
+
+func rex(_ method: String) -> [String: Any]? {
+    guard let block = env["REX_BLOCK"] else { return nil }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: (env["REX_BIN_DIR"] ?? "/opt/homebrew/bin") + "/rex")
+    process.arguments = ["--timeout", "2s", "api", "call", "-s", block, method, "{\"block_id\":\"\(block)\"}"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    guard (try? process.run()) != nil else { return nil }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+}
+
+let folder = FileManager.default.currentDirectoryPath
+// In Rex, name the asker as the sidebar does: the session header, then the tab under it. A tab the
+// person renamed shows its label; any other tab shows the title its program set.
+let view = rex("session.view")
+let tabWindow = (view?["windows"] as? [[String: Any]])?.first { window in
+    ((window["layers"] as? [[String: Any]]) ?? []).contains { layer in
+        ((layer["blocks"] as? [[String: Any]]) ?? []).contains { $0["block_id"] as? String == env["REX_BLOCK"] }
+    }
+}
+let tabName =
+    renamedTabLabel(tabWindow?["label"] as? String, windowID: tabWindow?["window_id"] as? String ?? "")
+    ?? rex("com.superlogical.terminal.title")?["title"] as? String
+let rexPlace = [view?["label"] as? String, tabName].compactMap { $0?.isEmpty == false ? $0 : nil }
+let asker = rexPlace.isEmpty ? app.name : rexPlace.joined(separator: " › ")
+
+// Claude Code keeps the session's name (/rename, or the title it made) in the session's transcript.
+func claudeSessionName() -> String? {
+    guard let id = env["CLAUDE_CODE_SESSION_ID"] else { return nil }
+    let projects = (env["CLAUDE_CONFIG_DIR"] ?? home + "/.claude") + "/projects"
+    for folder in (try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [] {
+        let path = "\(projects)/\(folder)/\(id).jsonl"
+        if let transcript = try? String(contentsOfFile: path, encoding: .utf8) {
+            return claudeTitle(fromTranscript: transcript)
+        }
+    }
+    return nil
+}
+
+var rows: [(String, String)] = []
+if let claude = claudeSessionName(), claude != tabName { rows.append(("Claude", claude)) }
+if let repo = repoName(from: folder) { rows.append(("Repo", repo)) }
+rows.append(("Folder", folder.hasPrefix(home) ? "~" + folder.dropFirst(home.count) : folder))
+rows.append(("Caller", callerSummary(Array(names.prefix(app.depth)))))
+rows.append(("Command", commandSummary(opArgs)))
+
+// MARK: The box
+
+let font = NSFont.systemFont(ofSize: 13)
+let columns = NSMutableParagraphStyle()
+columns.tabStops = [NSTextTab(textAlignment: .right, location: 64), NSTextTab(textAlignment: .left, location: 74)]
+columns.lineSpacing = 3
+let text = NSMutableAttributedString(
+    string: "op asks for 1Password access from\n",
+    attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor(white: 1, alpha: 0.6)])
+text.append(
+    NSAttributedString(
+        string: middleTruncated(asker, to: 70),
+        attributes: [.font: NSFont.boldSystemFont(ofSize: 15), .foregroundColor: NSColor.white]))
+for (key, value) in rows {
+    text.append(
+        NSAttributedString(
+            string: "\n\t\(key)\t",
+            attributes: [.font: font, .foregroundColor: NSColor(white: 1, alpha: 0.6), .paragraphStyle: columns]))
+    text.append(
+        NSAttributedString(
+            string: middleTruncated(value, to: 60),
+            attributes: [.font: font, .foregroundColor: NSColor.white, .paragraphStyle: columns]))
+}
+let label = NSTextField(labelWithAttributedString: text)
+let size = label.fittingSize
+label.frame = NSRect(x: 14, y: 12, width: size.width, height: size.height)
+let box = NSView(frame: NSRect(x: 0, y: 0, width: size.width + 28, height: size.height + 24))
+box.wantsLayer = true
+box.layer?.backgroundColor = NSColor(white: 0.1, alpha: 0.95).cgColor
+box.layer?.borderColor = NSColor(white: 1, alpha: 0.2).cgColor
+box.layer?.borderWidth = 1
+box.layer?.cornerRadius = 12
+box.addSubview(label)
+
+let application = NSApplication.shared
+application.setActivationPolicy(.accessory)
+let panel = NSPanel(
+    contentRect: box.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+panel.contentView = box
+panel.isOpaque = false
+panel.backgroundColor = .clear
+panel.hasShadow = true
+panel.ignoresMouseEvents = true
+panel.level = .screenSaver
+panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+
+// MARK: Placement
+
+// The 1Password app draws the prompt above normal windows ("1Password Access Requested", layer 101 on 2026-12-17).
+let promptOwners: Set<String> = ["1Password"]
+
+func promptRect() -> CGRect? {
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    for window in (windows as? [[String: Any]]) ?? [] {
+        guard let owner = window[kCGWindowOwnerName as String] as? String, promptOwners.contains(owner),
+            (window[kCGWindowLayer as String] as? Int ?? 0) > 0,
+            let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+            let rect = CGRect(dictionaryRepresentation: bounds), (200...1000).contains(rect.width)
+        else { continue }
+        return rect
+    }
+    return nil
+}
+
+let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+
+// CGWindowList uses a top-left origin on the primary screen; AppKit uses a bottom-left one.
+func flipped(_ rect: CGRect) -> CGRect {
+    CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
+}
+
+func place() {
+    if getppid() == 1 { exit(0) }  // the wrapper died without killing us
+    let prompt = promptRect()
+    let anchor = prompt.map { flipped($0) }.map { CGPoint(x: $0.midX, y: $0.midY) } ?? NSEvent.mouseLocation
+    let screen = NSScreen.screens.first { $0.frame.contains(anchor) } ?? NSScreen.screens.first
+    guard let screen else { return }
+    let frame = panelFrame(prompt: prompt, panel: panel.frame.size, screen: flipped(screen.visibleFrame))
+    panel.setFrame(flipped(frame), display: true)
+}
+
+place()
+panel.orderFrontRegardless()
+Task {
+    while true {
+        try? await Task.sleep(for: .milliseconds(300))
+        place()
+    }
+}
+application.run()

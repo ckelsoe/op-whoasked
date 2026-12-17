@@ -1,0 +1,111 @@
+import CoreGraphics
+import Foundation
+
+/// The app a process belongs to: the outermost `.app` bundle in its executable path.
+/// "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/..." gives "Visual Studio Code".
+public func appName(fromExecutablePath path: String) -> String? {
+    guard let bundle = path.split(separator: "/").first(where: { $0.hasSuffix(".app") }) else { return nil }
+    return String(bundle.dropLast(4))
+}
+
+/// The app names to show the box for, one per line; blank lines and `#` comments are skipped.
+public func allowedApps(fromList text: String) -> Set<String> {
+    Set(
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") })
+}
+
+public let defaultAllowedApps: Set<String> = ["Rex Server"]
+
+/// The app list file. The settings window creates it with `defaultAppList` and opens it in the text editor.
+public let appListURL = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent(".config/op-whoasked/apps.txt")
+
+public let defaultAppList = """
+    # Apps that show the op-whoasked box, one per line: the terminal's app bundle name,
+    # as the box title shows it outside Rex. Lines that start with # are skipped.
+    Rex Server
+
+    """
+
+/// What is at the wrapper's install path (~/.local/bin/op).
+public enum WrapperStatus: Equatable {
+    case absent, ours, other
+}
+
+/// Every version of the wrapper has this line, so the app never replaces or deletes another program's `op`.
+public let wrapperMarker = "# op-whoasked wrapper"
+
+public func wrapperStatus(existing text: String?) -> WrapperStatus {
+    guard let text else { return .absent }
+    return text.contains(wrapperMarker) ? .ours : .other
+}
+
+/// "op" and up to two subcommand words. Only plain lowercase words are kept, so values
+/// such as `password=...`, item names and secret references never reach the screen.
+/// shortcut: a lowercase flag value (`--account my`) can show as a word; parse op's flags if that matters.
+public func commandSummary(_ args: [String]) -> String {
+    var words = ["op"]
+    for arg in args {
+        if arg == "--" || words.count == 3 { break }
+        if arg.hasPrefix("-") { continue }
+        guard arg.allSatisfy({ $0.isLowercase || $0 == "-" }), arg.first?.isLowercase == true else { break }
+        words.append(arg)
+    }
+    return words.joined(separator: " ")
+}
+
+/// A Rex tab label the person chose, or nil for the default Rex makes from the window ID ("Window 33ab506a").
+public func renamedTabLabel(_ label: String?, windowID: String) -> String? {
+    guard let label, !label.isEmpty, label != "Window " + windowID.suffix(8) else { return nil }
+    return label
+}
+
+/// The Claude Code session's name from its transcript: the last `/rename` (custom-title), else the last title
+/// Claude made (ai-title).
+public func claudeTitle(fromTranscript transcript: String) -> String? {
+    var custom: String?
+    var made: String?
+    for line in transcript.split(separator: "\n")
+    where line.contains("\"custom-title\"") || line.contains("\"ai-title\"") {
+        guard let data = line.data(using: .utf8),
+            let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { continue }
+        if record["type"] as? String == "custom-title" { custom = record["customTitle"] as? String ?? custom }
+        if record["type"] as? String == "ai-title" { made = record["aiTitle"] as? String ?? made }
+    }
+    return custom ?? made
+}
+
+/// Long text keeps its start and end, which say the most for folders and titles.
+public func middleTruncated(_ text: String, to limit: Int) -> String {
+    guard text.count > limit else { return text }
+    let half = (limit - 1) / 2
+    return text.prefix(half) + "…" + text.suffix(limit - 1 - half)
+}
+
+private let shells: Set<String> = ["zsh", "-zsh", "bash", "-bash", "sh", "fish", "-fish", "login", "env"]
+
+/// The programs between the app and `op`, outermost first, without shells: "claude → python3".
+/// `names` is innermost first, as walking parent processes gives it.
+public func callerSummary(_ names: [String]) -> String {
+    let programs = names.reversed().filter { !shells.contains($0) }
+    return programs.isEmpty ? "shell" : programs.joined(separator: " → ")
+}
+
+/// Where the box goes, in screen coordinates with the origin at the top left (as CGWindowList reports).
+/// Beside the prompt on the right, or on the left when the right side has no room; without a prompt,
+/// centered near the top of the screen.
+public func panelFrame(prompt: CGRect?, panel: CGSize, screen: CGRect, gap: CGFloat = 12) -> CGRect {
+    guard let prompt else {
+        return CGRect(
+            x: screen.midX - panel.width / 2, y: screen.minY + screen.height * 0.18, width: panel.width,
+            height: panel.height)
+    }
+    var x = prompt.maxX + gap
+    if x + panel.width > screen.maxX { x = prompt.minX - gap - panel.width }
+    x = min(max(x, screen.minX), screen.maxX - panel.width)
+    let y = min(max(prompt.minY, screen.minY), screen.maxY - panel.height)
+    return CGRect(x: x, y: y, width: panel.width, height: panel.height)
+}

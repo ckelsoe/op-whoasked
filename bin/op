@@ -1,0 +1,22 @@
+#!/bin/zsh -f
+# op-whoasked wrapper: runs the real op. If op still runs after a second (most likely waiting on the
+# 1Password prompt), op-whoasked shows a box beside the prompt that says who is asking.
+self=${0:A}
+for real in ${(f)"$(whence -ap op)"}; do [[ ${real:A} != $self ]] && break; real=; done
+[[ -n $real ]] || { print -u2 "op-whoasked: no real op found on PATH"; exit 127; }
+app=${OP_WHOASKED_APP:-/Applications/op-whoasked.app}
+[[ -x $app/Contents/MacOS/op-whoasked ]] || exec "$real" "$@"
+
+# Once a day, the app checks for a new version in the background (Sparkle asks before it installs).
+stamp=$HOME/Library/Caches/op-whoasked-update-check
+recent=($stamp(N.mh-24))
+if (( ! $#recent )); then
+  touch $stamp
+  open -g -j "$app" --args --check-updates >/dev/null 2>&1
+fi
+
+# Its own stdin and output, so a caller that waits for op's output never waits on the box.
+( sleep 1; exec $app/Contents/MacOS/op-whoasked -- "$@" ) </dev/null >/dev/null 2>&1 &
+helper=$!
+trap 'kill $helper 2>/dev/null' EXIT
+"$real" "$@"
