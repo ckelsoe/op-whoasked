@@ -70,8 +70,8 @@ func rex(_ method: String) -> [String: Any]? {
 }
 
 let folder = FileManager.default.currentDirectoryPath
-// In Rex, the heading is the tab as the sidebar lists it, so it tells apart agents in one session. A tab the
-// person renamed shows its label; any other tab shows the title its program set.
+// The session that asked: in Rex the tab as the sidebar lists it (a renamed tab shows its label, any other tab
+// the title its program set); elsewhere the Claude Code session name.
 let view = rex("session.view")
 let tabWindow = (view?["windows"] as? [[String: Any]])?.first { window in
     ((window["layers"] as? [[String: Any]]) ?? []).contains { layer in
@@ -81,8 +81,6 @@ let tabWindow = (view?["windows"] as? [[String: Any]])?.first { window in
 let tabName =
     renamedTabLabel(tabWindow?["label"] as? String, windowID: tabWindow?["window_id"] as? String ?? "")
     ?? rex("com.superlogical.terminal.title")?["title"] as? String
-let rexTab = tabName?.isEmpty == false ? tabName : nil
-let intro = rexTab == nil ? "1Password request from" : "1Password request from the Rex tab"
 
 // Claude Code keeps the session's name (/rename, or the title it made) in the session's transcript.
 func claudeSessionName() -> String? {
@@ -97,13 +95,16 @@ func claudeSessionName() -> String? {
     return nil
 }
 
-var rows: [(String, String)] = []
-if rexTab != nil, let session = view?["label"] as? String { rows.append(("Rex session", session)) }
-if let claude = claudeSessionName(), claude != tabName { rows.append(("Claude", claude)) }
-if let repo = repoName(from: folder) { rows.append(("Repo", repo)) }
-rows.append(("Folder", folder.hasPrefix(home) ? "~" + folder.dropFirst(home.count) : folder))
-rows.append(("Caller", callerSummary(Array(names.prefix(app.depth)))))
-rows.append(("Command", commandSummary(opArgs)))
+let claudeName = claudeSessionName()
+let session = [tabName, claudeName].compactMap { $0 }.first { !$0.isEmpty }
+var rows: [(key: String, value: String, large: Bool)] = []
+if let session { rows.append(("Session", session, true)) }
+rows.append(("Terminal", terminalName(app.name), false))
+if let claudeName, claudeName != session { rows.append(("Claude", claudeName, false)) }
+if let repo = repoName(from: folder) { rows.append(("Repo", repo, false)) }
+rows.append(("Folder", folder.hasPrefix(home) ? "~" + folder.dropFirst(home.count) : folder, false))
+rows.append(("Caller", callerSummary(Array(names.prefix(app.depth))), false))
+rows.append(("Command", commandSummary(opArgs), false))
 
 // MARK: The box
 
@@ -112,21 +113,20 @@ let columns = NSMutableParagraphStyle()
 columns.tabStops = [NSTextTab(textAlignment: .right, location: 84), NSTextTab(textAlignment: .left, location: 94)]
 columns.lineSpacing = 3
 let text = NSMutableAttributedString(
-    string: intro + "\n",
+    string: "1Password request",
     attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor(white: 1, alpha: 0.6)])
-text.append(
-    NSAttributedString(
-        string: middleTruncated(rexTab ?? app.name, to: 50),
-        attributes: [.font: NSFont.boldSystemFont(ofSize: 18), .foregroundColor: NSColor.white]))
-for (key, value) in rows {
+for (key, value, large) in rows {
     text.append(
         NSAttributedString(
             string: "\n\t\(key)\t",
             attributes: [.font: font, .foregroundColor: NSColor(white: 1, alpha: 0.6), .paragraphStyle: columns]))
     text.append(
         NSAttributedString(
-            string: middleTruncated(value, to: 60),
-            attributes: [.font: font, .foregroundColor: NSColor.white, .paragraphStyle: columns]))
+            string: middleTruncated(value, to: large ? 40 : 60),
+            attributes: [
+                .font: large ? NSFont.boldSystemFont(ofSize: 18) : font, .foregroundColor: NSColor.white,
+                .paragraphStyle: columns,
+            ]))
 }
 let label = NSTextField(labelWithAttributedString: text)
 let size = label.fittingSize

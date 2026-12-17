@@ -57,6 +57,21 @@ import Testing
     #expect(allowedApps(fromList: defaultAppList) == defaultAllowedApps)
 }
 
+@Test func updatedAppListTurnsOneAppOnOrOff() {
+    let on = updatedAppList(nil, app: "Terminal", enabled: true)
+    #expect(allowedApps(fromList: on) == ["Rex Server", "Terminal"])
+    #expect(on.hasPrefix("# Apps that show"))
+    #expect(on.hasSuffix("Terminal\n"))
+    let off = updatedAppList(on, app: "Rex Server", enabled: false)
+    #expect(allowedApps(fromList: off) == ["Terminal"])
+    #expect(allowedApps(fromList: updatedAppList(off, app: "Terminal", enabled: true)) == ["Terminal"])
+}
+
+@Test func terminalNameShowsRexForItsServer() {
+    #expect(terminalName("Rex Server") == "Rex")
+    #expect(terminalName("iTerm") == "iTerm")
+}
+
 @Test func middleTruncatedKeepsEnds() {
     #expect(middleTruncated("short", to: 60) == "short")
     #expect(middleTruncated("abcdefghij", to: 5) == "ab…ij")

@@ -3,16 +3,21 @@
 When the 1Password CLI (`op`) asks for access, the 1Password prompt names only the terminal app, for example "Allow rex to get CLI access". With several sessions open, you cannot tell which one asked. op-whoasked shows a small box beside the prompt that names the session, repo and program that made the request.
 
 ```
-1Password request from the Rex tab
-deploy-fix
- Rex session  work
+1Password request
+     Session  deploy-fix
+    Terminal  Rex
         Repo  my-service
       Folder  ~/src/my-service
       Caller  claude → python3
      Command  op item get
 ```
 
-In [Rex](https://www.superlogical.com/rex), the heading is the name of the tab that asked, as the Rex sidebar lists it, so you can tell apart several agents in one session. A tab you renamed shows its new name. The Rex session is the first row. For Claude Code, the box also shows the session name from `/rename` when it differs from the tab name.
+**Session** is the first row, in large type. It names the terminal session that asked:
+
+- In [Rex](https://www.superlogical.com/rex), it is the tab name that the Rex sidebar shows. Claude Code sets it to the `/rename` name; a tab you renamed shows its new name.
+- In other terminals, it is the Claude Code session name (`/rename`, or the title Claude gave the session). A plain shell has no session name, so the row is left out.
+
+When the Claude Code name differs from the Rex tab name, a **Claude** row shows it too.
 
 ## Install
 
@@ -30,13 +35,16 @@ To remove op-whoasked, select **Remove op command**, then move the app to the Tr
 - The box collects the details itself: the parent processes, the current folder and, in Rex, the session and tab names from the `rex` command. It shows only the `op` subcommand (`op item get`), never item names, references or values.
 - The box sits beside the 1Password prompt. It never takes focus and ignores the mouse.
 
-## Choose the apps
+## Choose the terminals
 
-The box shows only for the terminal apps in `~/.config/op-whoasked/apps.txt`, one per line. Select **Edit List** in the op-whoasked window to open it. The name is the terminal's app bundle name, which the box title shows outside Rex. The default is `Rex Server`.
+The box shows only for the terminals you turn on. Open op-whoasked: under **Show the box for requests from**, it lists the terminals installed on your Mac (Rex, Terminal, iTerm, Ghostty, Warp, WezTerm, kitty, Alacritty, VS Code, Cursor, Zed) with a switch for each. Rex is on by default.
+
+No terminal needs other settings. For an app not in the list, select **Edit Other Apps** and add its name to `~/.config/op-whoasked/apps.txt`, one per line. Use the app bundle name without `.app`, for example `iTerm`.
 
 ## Limits
 
 - The box shows only for `op` called by name. It does not show for prompts from the 1Password SSH agent, the browser extension or the 1Password SDKs. It also does not show for a program that runs the real `op` by its full path, or one that starts outside a shell (launchd, cron, Finder).
+- tmux and screen sessions do not show the box: their shells have no terminal app above them in the process tree.
 - Two waiting `op` calls show two boxes, and a box does not say which prompt it belongs to.
 
 ## Develop

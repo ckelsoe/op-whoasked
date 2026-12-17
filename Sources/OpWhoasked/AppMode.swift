@@ -66,7 +66,7 @@ struct SettingsView: View {
     let updater: SPUUpdater
     @State private var wrapper = WrapperStatus.absent
     @State private var shellFinds = ""
-    @State private var apps = ""
+    @State private var allowed: Set<String> = []
     @State private var checksAutomatically = false
     @State private var problem: String?
 
@@ -88,9 +88,13 @@ struct SettingsView: View {
                 Button(wrapper == .ours ? "Remove op command" : "Install op command", action: toggleWrapper)
                     .disabled(wrapper == .other || bundledWrapper == nil)
             }
-            Section("Apps") {
-                LabeledContent("Shows for", value: apps)
-                Button("Edit List…", action: editList)
+            Section("Show the box for requests from") {
+                ForEach(installedTerminals, id: \.processAppName) { terminal in
+                    Toggle(terminal.name, isOn: appBinding(terminal.processAppName))
+                }
+                let others = allowed.subtracting(installedTerminals.map(\.processAppName)).sorted()
+                if !others.isEmpty { LabeledContent("Other apps", value: others.joined(separator: ", ")) }
+                Button("Edit Other Apps…", action: editList)
             }
             Section("Updates") {
                 Toggle("Check for updates automatically", isOn: $checksAutomatically)
@@ -119,7 +123,7 @@ struct SettingsView: View {
     private func refresh() {
         wrapper = wrapperStatus(existing: try? String(contentsOf: wrapperURL, encoding: .utf8))
         let list = (try? String(contentsOf: appListURL, encoding: .utf8)).map(allowedApps(fromList:))
-        apps = (list ?? defaultAllowedApps).sorted().joined(separator: ", ")
+        allowed = list ?? defaultAllowedApps
     }
 
     private func toggleWrapper() {
@@ -138,6 +142,35 @@ struct SettingsView: View {
         }
         refresh()
         Task { shellFinds = await whichOp() }
+    }
+
+    /// Installed terminals from `knownTerminals`, with the name the box matches in the process tree.
+    private var installedTerminals: [(name: String, processAppName: String)] {
+        let folders = ["/Applications/", "/System/Applications/", NSHomeDirectory() + "/Applications/"]
+        return knownTerminals.compactMap { known in
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: known.bundleID),
+                folders.contains(where: url.path.hasPrefix)
+            else { return nil }
+            let fileName = url.deletingPathExtension().lastPathComponent
+            return (fileName, known.processAppName ?? fileName)
+        }
+    }
+
+    private func appBinding(_ app: String) -> Binding<Bool> {
+        Binding(
+            get: { allowed.contains(app) },
+            set: { enabled in
+                let text = try? String(contentsOf: appListURL, encoding: .utf8)
+                do {
+                    try FileManager.default.createDirectory(
+                        at: appListURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try updatedAppList(text, app: app, enabled: enabled)
+                        .write(to: appListURL, atomically: true, encoding: .utf8)
+                } catch {
+                    problem = error.localizedDescription
+                }
+                refresh()
+            })
     }
 
     private func editList() {
