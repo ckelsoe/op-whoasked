@@ -32,6 +32,8 @@ cp "$bin_dir/op-whoasked" "$app/Contents/MacOS/op-whoasked"
 cp scripts/Info.plist "$app/Contents/Info.plist"
 # The op wrapper that the settings window installs in ~/.local/bin.
 cp bin/op "$app/Contents/Resources/op"
+# App icon: rebuild with scripts/make-icons after changing design/icon.svg.
+cp scripts/icons/Assets.car scripts/icons/AppIcon.icns "$app/Contents/Resources/"
 plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD 2>/dev/null || echo 1)" "$app/Contents/Info.plist"
 
 # Sparkle: ditto keeps the framework's symlinks. The app is not sandboxed, so it needs no XPC services.

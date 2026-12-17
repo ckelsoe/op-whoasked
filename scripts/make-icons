@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Rebuilds the app icon from design/icon.svg (full bleed: macOS applies its own mask) into
+# scripts/icons/: Assets.car and AppIcon.icns. Needs Xcode (actool). Run after changing the SVG.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+sips -s format png design/icon.svg --out "$tmp/full.png" >/dev/null
+set_dir="$tmp/Assets.xcassets/AppIcon.appiconset"
+mkdir -p "$set_dir"
+echo '{"info":{"version":1,"author":"xcode"}}' > "$tmp/Assets.xcassets/Contents.json"
+images=""
+for size in 16 32 128 256 512; do
+  for scale in 1 2; do
+    px=$((size * scale)); suffix=""; [ "$scale" = 2 ] && suffix="@2x"
+    name="icon_${size}x${size}${suffix}.png"
+    sips -z $px $px "$tmp/full.png" --out "$set_dir/$name" >/dev/null
+    images="$images{\"idiom\":\"mac\",\"size\":\"${size}x${size}\",\"scale\":\"${scale}x\",\"filename\":\"$name\"},"
+  done
+done
+echo "{\"images\":[${images%,}],\"info\":{\"version\":1,\"author\":\"xcode\"}}" > "$set_dir/Contents.json"
+mkdir -p "$tmp/out" scripts/icons
+xcrun actool "$tmp/Assets.xcassets" --compile "$tmp/out" --platform macosx --minimum-deployment-target 26.0 \
+  --app-icon AppIcon --output-partial-info-plist "$tmp/out/partial.plist" >/dev/null
+cp "$tmp/out/Assets.car" scripts/icons/Assets.car
+cp "$tmp/out/AppIcon.icns" scripts/icons/AppIcon.icns
+cp "$tmp/full.png" design/icon-1024.png
+echo "icons rebuilt"
