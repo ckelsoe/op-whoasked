@@ -28,4 +28,4 @@ A macOS 26 helper that shows who is asking beside each 1Password CLI (`op`) prom
 
 - The app target uses MainActor default isolation. Top-level code in `main.swift` is the box; `AppMode.run` never returns, so the box code after it runs only for `--`.
 - The box finds the 1Password prompt by window owner `1Password` and a window layer above 0. Check this again if 1Password changes its prompt.
-- Sparkle: same setup as Upfront. `release.sh` reads `SPARKLE_ED_PRIVATE_KEY` from the 1Password Environment `code-signing`; never write it to a file. `updaterShouldRelaunchApplication` is false because the app runs only on demand.
+- Sparkle: same setup as Upfront. `release.sh` reads `SPARKLE_ED_PRIVATE_KEY` from the 1Password Environment `code-signing`; never write it to a file. Sparkle relaunches the app after "Install and Relaunch" and installs a downloaded update when the app quits, so leave by `NSApplication.terminate`, never `exit`, once Sparkle runs.

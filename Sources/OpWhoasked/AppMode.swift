@@ -18,6 +18,13 @@ enum AppMode {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
         refreshWrapper()
+        // No menu bar of its own, but the main menu still gives the window ⌘Q and ⌘W.
+        let appMenu = NSMenu()
+        appMenu.addItem(
+            withTitle: "Quit op-whoasked", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        application.mainMenu = NSMenu()
+        application.mainMenu?.addItem(withTitle: "op-whoasked", action: nil, keyEquivalent: "").submenu = appMenu
         let delegate = AppDelegate(quitWhenDone: checkOnly)
         application.delegate = delegate
         let controller = SPUStandardUpdaterController(
@@ -29,7 +36,7 @@ enum AppMode {
             // A check that never ends (no network reply) must not leave a process behind.
             Task {
                 try? await Task.sleep(for: .seconds(120))
-                if !application.windows.contains(where: \.isVisible) { exit(0) }
+                if !application.windows.contains(where: \.isVisible) { application.terminate(nil) }
             }
         } else if menuBarOn {
             showStatusItem(true)  // at login, and when opened again later: the window waits for a click
@@ -54,7 +61,8 @@ enum AppMode {
             ) { _ in
                 MainActor.assumeIsolated {
                     settingsWindow = nil
-                    if !menuBarOn { exit(0) }
+                    // terminate, not exit: Sparkle installs a downloaded update when the app quits.
+                    if !menuBarOn { Task { NSApplication.shared.terminate(nil) } }
                 }
             }
             settingsWindow = window
@@ -172,9 +180,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate, SP
         AppMode.showSettings()
         return false
     }
-
-    // Without the menu bar item op-whoasked runs only when needed, so after an update there is nothing to start.
-    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool { AppMode.menuBarOn }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         if quitWhenDone { NSApplication.shared.terminate(nil) }
