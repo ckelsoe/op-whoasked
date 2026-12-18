@@ -18,16 +18,9 @@ public func allowedApps(fromList text: String) -> Set<String> {
 
 public let defaultAllowedApps: Set<String> = ["Rex Server"]
 
-/// The app list file. The settings window creates it with `defaultAppList` and opens it in the text editor.
+/// The app list file from before 0.2.2. The app moves it into its settings on its first start.
 public let appListURL = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent(".config/op-whoasked/apps.txt")
-
-public let defaultAppList = """
-    # Apps that show the op-whoasked box, one per line: the terminal's app bundle name,
-    # as the box title shows it outside Rex. Lines that start with # are skipped.
-    Rex Server
-
-    """
 
 /// Terminal apps the settings window offers as switches when installed. `processAppName` is the app name the box
 /// finds in the process tree when it differs from the app's file name: Rex runs its shells in "Rex Server".
@@ -43,12 +36,9 @@ public func terminalName(_ processAppName: String) -> String {
     processAppName == "Rex Server" ? "Rex" : processAppName
 }
 
-/// The app list with one app turned on or off. Comments and other apps stay as they are.
-public func updatedAppList(_ text: String?, app: String, enabled: Bool) -> String {
-    var lines = (text ?? defaultAppList).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-    lines.removeAll { $0.trimmingCharacters(in: .whitespaces) == app }
-    if enabled { lines.insert(app, at: lines.last == "" ? lines.count - 1 : lines.count) }
-    return lines.joined(separator: "\n")
+/// The apps that ran `op` without the box, newest first, so the settings window can offer them by name.
+public func recentlyAsked(_ list: [String], adding app: String, limit: Int = 10) -> [String] {
+    Array(([app] + list.filter { $0 != app }).prefix(limit))
 }
 
 /// What is at the wrapper's install path (~/.local/bin/op).

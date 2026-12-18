@@ -3,12 +3,22 @@ import Core
 import ServiceManagement
 import Sparkle
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// op-whoasked opened as an app: the settings window, the menu bar item when that option is on, or
 /// (`--check-updates`, from the wrapper once a day) a quiet Sparkle check that quits when it is done.
 enum AppMode {
     static let menuBarKey = "ShowMenuBar"
     static var menuBarOn: Bool { UserDefaults.standard.bool(forKey: menuBarKey) }
+    static let allowedAppsKey = "AllowedApps"
+    static let askedAppsKey = "AskedApps"
+
+    /// The apps to show the box for. Until the app first starts after 0.2.2, they are still in the old text file.
+    static var allowedAppNames: Set<String> {
+        UserDefaults.standard.stringArray(forKey: allowedAppsKey).map(Set.init)
+            ?? (try? String(contentsOf: appListURL, encoding: .utf8)).map(allowedApps(fromList:))
+            ?? defaultAllowedApps
+    }
     private(set) static var controller: SPUStandardUpdaterController?
     private static var settingsWindow: NSWindow?
     private static var statusItem: NSStatusItem?
@@ -18,6 +28,10 @@ enum AppMode {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
         refreshWrapper()
+        if UserDefaults.standard.stringArray(forKey: allowedAppsKey) == nil {
+            UserDefaults.standard.set(allowedAppNames.sorted(), forKey: allowedAppsKey)
+            try? FileManager.default.removeItem(at: appListURL)
+        }
         // No menu bar of its own, but the main menu still gives the window ⌘Q and ⌘W.
         let appMenu = NSMenu()
         appMenu.addItem(
@@ -200,6 +214,7 @@ struct SettingsView: View {
     @State private var wrapper = WrapperStatus.absent
     @State private var shellFinds = ""
     @State private var allowed: Set<String> = []
+    @State private var asked: [String] = []
     @State private var checksAutomatically = false
     @State private var problem: String?
     @AppStorage(AppMode.menuBarKey) private var menuBar = false
@@ -227,9 +242,14 @@ struct SettingsView: View {
                 ForEach(installedTerminals, id: \.processAppName) { terminal in
                     Toggle(terminal.name, isOn: appBinding(terminal.processAppName))
                 }
-                let others = allowed.subtracting(installedTerminals.map(\.processAppName)).sorted()
-                if !others.isEmpty { LabeledContent("Other apps", value: others.joined(separator: ", ")) }
-                Button("Edit Other Apps…", action: editList)
+                let others = allowed.union(asked).subtracting(installedTerminals.map(\.processAppName)).sorted()
+                ForEach(others, id: \.self) { app in
+                    Toggle(isOn: appBinding(app)) {
+                        Text(app)
+                        if !allowed.contains(app) { Text("Ran op recently") }
+                    }
+                }
+                Button("Add App…", action: addApp)
             }
             Section("Menu bar") {
                 Toggle(
@@ -275,8 +295,8 @@ struct SettingsView: View {
 
     private func refresh() {
         wrapper = wrapperStatus(existing: try? String(contentsOf: wrapperURL, encoding: .utf8))
-        let list = (try? String(contentsOf: appListURL, encoding: .utf8)).map(allowedApps(fromList:))
-        allowed = list ?? defaultAllowedApps
+        allowed = AppMode.allowedAppNames
+        asked = UserDefaults.standard.stringArray(forKey: AppMode.askedAppsKey) ?? []
     }
 
     private func toggleWrapper() {
@@ -312,27 +332,22 @@ struct SettingsView: View {
     private func appBinding(_ app: String) -> Binding<Bool> {
         Binding(
             get: { allowed.contains(app) },
-            set: { enabled in
-                let text = try? String(contentsOf: appListURL, encoding: .utf8)
-                do {
-                    try FileManager.default.createDirectory(
-                        at: appListURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try updatedAppList(text, app: app, enabled: enabled)
-                        .write(to: appListURL, atomically: true, encoding: .utf8)
-                } catch {
-                    problem = error.localizedDescription
-                }
-                refresh()
+            set: { on in
+                if on { allowed.insert(app) } else { allowed.remove(app) }
+                UserDefaults.standard.set(allowed.sorted(), forKey: AppMode.allowedAppsKey)
             })
     }
 
-    private func editList() {
-        let files = FileManager.default
-        if !files.fileExists(atPath: appListURL.path) {
-            try? files.createDirectory(at: appListURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? defaultAppList.write(to: appListURL, atomically: true, encoding: .utf8)
-        }
-        NSWorkspace.shared.open(appListURL)
+    /// Adds an app chosen in Applications, by the name the box finds for it in the process tree.
+    private func addApp() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let id = Bundle(url: url)?.bundleIdentifier
+        let name = knownTerminals.first { $0.bundleID == id }?.processAppName
+        appBinding(name ?? url.deletingPathExtension().lastPathComponent).wrappedValue = true
     }
 }
 

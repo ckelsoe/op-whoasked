@@ -45,7 +45,12 @@ A request joins the list when 1Password shows its prompt. The list is in `~/Libr
 
 The box shows only for the terminals you turn on. Open op-whoasked: under **Show the box for requests from**, it lists the terminals installed on your Mac (Rex, Terminal, iTerm, Ghostty, Warp, WezTerm, kitty, Alacritty, VS Code, Cursor, Zed) with a switch for each. Rex is on by default.
 
-No terminal needs other settings. For an app not in the list, select **Edit Other Apps** and add its name to `~/.config/op-whoasked/apps.txt`, one per line. Use the app bundle name without `.app`, for example `iTerm`.
+No terminal needs other settings, and you never type an app name:
+
+- **Ran op recently:** when an app that is not turned on runs `op`, op-whoasked shows no box and lists that app here with a switch. It keeps only the app's name.
+- **Add App…** opens Applications. Choose the app, and it joins the list with its switch on.
+
+The list is kept in op-whoasked's settings. Versions before 0.2.2 kept it in `~/.config/op-whoasked/apps.txt`; the app moves that list into its settings when it starts, then deletes the file.
 
 ## Limits
 
