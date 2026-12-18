@@ -99,7 +99,72 @@ import Testing
     #expect(requestSubtitle(old, time: "9:41") == "9:41 · Rex · my-service · claude")
 }
 
-@Test func trimmedHistoryKeepsLastLines() {
-    #expect(trimmedHistory("a\nb\nc\n", keep: 3) == nil)
-    #expect(trimmedHistory("a\nb\nc\n", keep: 2) == "b\nc\n")
+/// A made-up request at `minute` minutes past the epoch, with the wrapper's ID.
+private func request(_ minute: Double, id: String? = nil) -> Request {
+    Request(
+        time: Date(timeIntervalSince1970: minute * 60), session: "deploy-fix", terminal: "Rex", repo: "my-service",
+        folder: "~/src/my-service", caller: "claude", command: "op item get", id: id)
+}
+
+@Test func trimmedHistoryKeepsTheNewestRequestsAndTheirResults() {
+    let a = historyLine(request(1, id: "1.1"))
+    let b = historyLine(request(2, id: "2.2"))
+    let c = historyLine(request(3, id: "3.3"))
+    let resultA = #"{"exit":0,"id":"1.1","seconds":3}"# + "\n"
+    let resultB = #"{"exit":1,"id":"2.2","seconds":8}"# + "\n"
+    let text = "not json\n" + a + resultA + b + resultB + c
+    #expect(trimmedHistory(text, keep: 3) == nil)
+    #expect(trimmedHistory(text, keep: 2) == b + resultB + c)
+    #expect(trimmedHistory(text, keep: 0) == nil)
+    // A value that holds the key text stays one request: the encoder escapes its quotes.
+    var odd = request(4, id: "4.4")
+    odd.session = #"x","time":"y"#
+    #expect(historyLine(odd).contains(#"x\",\"time\":\"y"#))
+    #expect(trimmedHistory(text + historyLine(odd), keep: 4) == nil)
+    #expect(trimmedHistory(text + historyLine(odd), keep: 3) == b + resultB + c + historyLine(odd))
+}
+
+@Test func resultLinesJoinTheirRequests() {
+    let text =
+        historyLine(request(1, id: "1.1")) + historyLine(request(2, id: "2.2")) + #"{"exit":1,"id":"2.2","seconds":8}"#
+        + "\n" + #"{"exit":0,"id":"1.1","seconds":3}"# + "\n" + historyLine(request(3))
+        + #"{"exit":0,"id":"9.9","seconds":1}"#
+    let requests = recentRequests(fromHistory: text, limit: 10)
+    #expect(requests.map(\.time.timeIntervalSince1970) == [180, 120, 60])
+    #expect(requests.map(\.exitCode) == [nil, 1, 0])  // the line from before 0.3.0 has no ID and no result
+    #expect(requests.map(\.seconds) == [nil, 8, 3])
+    #expect(recentRequests(fromHistory: text, limit: 1).count == 1)
+}
+
+@Test func oldHistoryLinesStillParse() {
+    // A 0.2.x line: no id key.
+    let line =
+        #"{"caller":"claude","command":"op item get","folder":"~\/src\/my-service","repo":"my-service","#
+        + #""session":"deploy-fix","terminal":"Rex","time":"2026-12-17T15:00:00Z"}"#
+    let requests = recentRequests(fromHistory: line, limit: 10)
+    #expect(requests.count == 1 && requests.first?.id == nil && requests.first?.folder == "~/src/my-service")
+}
+
+@Test func resultTextAndDetails() {
+    #expect(resultText(exitCode: 0) == "Allowed")
+    #expect(resultText(exitCode: 1) == "Denied or failed")
+    #expect(resultText(exitCode: nil) == nil)
+    var done = request(1)
+    (done.exitCode, done.seconds, done.repo) = (0, 4, nil)
+    #expect(
+        requestDetails(done, time: "9:41")
+            == "Time: 9:41\nSession: deploy-fix\nTerminal: Rex\nFolder: ~/src/my-service\nCaller: claude\n"
+            + "Command: op item get\nResult: Allowed\nWaited: 4 s")
+}
+
+@Test func filterMatchesAnyDetail() {
+    var denied = request(1)
+    denied.exitCode = 1
+    #expect(requestMatches(denied, filter: ""))
+    #expect(requestMatches(denied, filter: "  "))
+    #expect(requestMatches(denied, filter: "MY-SERV"))
+    #expect(requestMatches(denied, filter: "src/my"))
+    #expect(requestMatches(denied, filter: "denied"))
+    #expect(!requestMatches(denied, filter: "allowed"))
+    #expect(!requestMatches(denied, filter: "billing"))
 }

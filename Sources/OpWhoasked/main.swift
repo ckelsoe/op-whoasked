@@ -105,7 +105,8 @@ let request = Request(
     time: Date(), session: [tabName, claudeName].compactMap { $0 }.first { !$0.isEmpty },
     terminal: terminalName(app.name), repo: repoName(from: folder),
     folder: folder.hasPrefix(home) ? "~" + folder.dropFirst(home.count) : folder,
-    caller: callerSummary(Array(names.prefix(app.depth))), command: commandSummary(opArgs))
+    caller: callerSummary(Array(names.prefix(app.depth))), command: commandSummary(opArgs),
+    id: env["OP_WHOASKED_ID"])
 var rows: [(key: String, value: String, large: Bool)] = []
 if let session = request.session { rows.append(("Session", session, true)) }
 rows.append(("Terminal", request.terminal, false))

@@ -21,6 +21,7 @@ enum AppMode {
     }
     private(set) static var controller: SPUStandardUpdaterController?
     private static var settingsWindow: NSWindow?
+    private static var logWindow: NSWindow?
     private static var statusItem: NSStatusItem?
     private static let historyMenu = HistoryMenu()
 
@@ -37,8 +38,15 @@ enum AppMode {
         appMenu.addItem(
             withTitle: "Quit op-whoasked", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        // An Edit menu, so ⌘C, ⌘V and ⌘A work in the log window and its filter field.
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         application.mainMenu = NSMenu()
         application.mainMenu?.addItem(withTitle: "op-whoasked", action: nil, keyEquivalent: "").submenu = appMenu
+        application.mainMenu?.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = editMenu
         let delegate = AppDelegate(quitWhenDone: checkOnly)
         application.delegate = delegate
         let controller = SPUStandardUpdaterController(
@@ -82,6 +90,28 @@ enum AppMode {
             settingsWindow = window
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate()
+    }
+
+    /// The log window: every kept request in a table. The history exists only while the menu bar option is on.
+    static func showLog() {
+        if logWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: LogView()))
+            window.title = "1Password Requests"
+            window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.setContentSize(NSSize(width: 1120, height: 480))
+            if !window.setFrameUsingName("RequestLog") { window.center() }  // restore first, then save changes
+            window.setFrameAutosaveName("RequestLog")
+            // A new window each time: it opens unfiltered, newest first, and stops reading the history when closed.
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: window, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated { logWindow = nil }
+            }
+            logWindow = window
+        }
+        logWindow?.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate()
     }
 
@@ -136,23 +166,17 @@ enum AppMode {
 final class HistoryMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let text = (try? String(contentsOf: historyURL, encoding: .utf8)) ?? ""
-        // shortcut: a box that appends between this read and the write loses its line; fine for a recent list.
-        if let trimmed = trimmedHistory(text, keep: historyLimit) {
-            try? trimmed.write(to: historyURL, atomically: true, encoding: .utf8)
-        }
-        let requests = recentRequests(fromHistory: text, limit: historyLimit)
+        let requests = loadHistory(limit: menuLimit)
         menu.addItem(.sectionHeader(title: requests.isEmpty ? "No 1Password requests yet" : "1Password requests"))
         for request in requests {
-            let time =
-                Calendar.current.isDateInToday(request.time)
-                ? request.time.formatted(date: .omitted, time: .shortened)
-                : request.time.formatted(date: .abbreviated, time: .shortened)
+            let time = shortTime(request.time)
             let title = "\(request.session ?? request.terminal): \(request.command)"
             let item = add(title, #selector(copyRequest), to: menu)
             item.subtitle = requestSubtitle(request, time: time)
-            item.representedObject = "\(item.title) · \(item.subtitle ?? "") · \(request.folder)"
+            item.toolTip = requestDetails(request, time: time)
+            item.representedObject = item.toolTip
         }
+        if !requests.isEmpty { add("Show All Requests…", #selector(showLog), to: menu) }
         menu.addItem(.separator())
         if !requests.isEmpty { add("Clear History", #selector(clear), to: menu) }
         add("Settings…", #selector(settings), to: menu)
@@ -182,6 +206,171 @@ final class HistoryMenu: NSObject, NSMenuDelegate {
 
     @objc private func clear() { try? FileManager.default.removeItem(at: historyURL) }
     @objc private func settings() { AppMode.showSettings() }
+    @objc private func showLog() { AppMode.showLog() }
+}
+
+/// Reads the history, trims it to `historyLimit` requests and returns the newest `limit`, newest first.
+private func loadHistory(limit: Int) -> [Request] {
+    let text = (try? String(contentsOf: historyURL, encoding: .utf8)) ?? ""
+    // shortcut: a box or wrapper that appends between this read and the write loses its line; fine for a log.
+    if let trimmed = trimmedHistory(text, keep: historyLimit) {
+        try? trimmed.write(to: historyURL, atomically: true, encoding: .utf8)
+    }
+    return recentRequests(fromHistory: text, limit: limit)
+}
+
+private func requestCount(_ count: Int) -> String { count == 1 ? "1 request" : "\(count) requests" }
+
+/// The time alone for today, else the date and time.
+nonisolated private func shortTime(_ date: Date) -> String {
+    Calendar.current.isDateInToday(date)
+        ? date.formatted(date: .omitted, time: .shortened) : date.formatted(date: .abbreviated, time: .shortened)
+}
+
+/// One row of the log window. Unknown values are empty, so the columns sort as text.
+nonisolated private struct LogRow: Identifiable {
+    let id: Int
+    let request: Request
+    var time: Date { request.time }
+    var session: String { request.session ?? "" }
+    var terminal: String { request.terminal }
+    var repo: String { request.repo ?? "" }
+    var folder: String { request.folder }
+    var caller: String { request.caller }
+    var command: String { request.command }
+    var result: String { resultText(exitCode: request.exitCode) ?? "" }
+    var waited: Int { request.seconds ?? -1 }
+    var details: String { requestDetails(request, time: shortTime(request.time)) }
+}
+
+/// Every kept request, newest first: sort by any column, filter, copy rows, clear the history.
+struct LogView: View {
+    @State private var rows: [LogRow] = []
+    @State private var filter = ""
+    @State private var sortOrder = [KeyPathComparator(\LogRow.time, order: .reverse)]
+    @State private var selection = Set<LogRow.ID>()
+    @State private var confirmClear = false
+    @FocusState private var filterFocused: Bool
+
+    private var shown: [LogRow] {
+        rows.filter { requestMatches($0.request, filter: filter) }.sorted(using: sortOrder)
+    }
+
+    var body: some View {
+        let shown = shown
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                filterField
+                Text(filter.isEmpty ? requestCount(rows.count) : "\(shown.count) of \(requestCount(rows.count))")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Spacer()
+                Button("Clear History…") { confirmClear = true }
+                    .disabled(rows.isEmpty)
+            }
+            .padding(10)
+            Table(shown, selection: $selection, sortOrder: $sortOrder) {
+                TableColumn("Time", value: \.time) { Text(shortTime($0.time)) }
+                    .width(min: 70, ideal: 90)
+                TableColumn("Session", value: \.session).width(min: 60, ideal: 120)
+                TableColumn("Terminal", value: \.terminal).width(min: 50, ideal: 70)
+                TableColumn("Repo", value: \.repo).width(min: 50, ideal: 100)
+                TableColumn("Folder", value: \.folder).width(min: 60, ideal: 160)
+                TableColumn("Caller", value: \.caller).width(min: 50, ideal: 110)
+                TableColumn("Command", value: \.command).width(min: 60, ideal: 100)
+                TableColumn("Result", value: \.result).width(min: 50, ideal: 120)
+                TableColumn("Waited", value: \.waited) { Text($0.waited < 0 ? "" : "\($0.waited) s") }
+                    .width(min: 40, ideal: 50)
+            }
+            .contextMenu(forSelectionType: LogRow.ID.self) { ids in
+                Button("Copy") { copy(ids) }.disabled(ids.isEmpty)
+            }
+            .onCopyCommand {
+                let text = details(selection)
+                return text.isEmpty ? [] : [NSItemProvider(object: text as NSString)]
+            }
+        }
+        .frame(minWidth: 640, minHeight: 240)
+        // Read the history every 2 s while the window is open: new requests, the menu's Clear History and the
+        // Settings switch all change it. Unchanged, nothing redraws and the selection stays.
+        .task {
+            while !Task.isCancelled {
+                reload()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .confirmationDialog("Clear the request history?", isPresented: $confirmClear) {
+            Button("Clear History", role: .destructive) {
+                try? FileManager.default.removeItem(at: historyURL)
+                reload()
+            }
+        } message: {
+            Text(
+                "This deletes \(rows.count == 1 ? "the 1 request" : "all \(requestCount(rows.count))"). op-whoasked keeps listing new ones."
+            )
+        }
+    }
+
+    /// A filter field that stands out: a magnifying glass, a readable placeholder and a visible border.
+    private var filterField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("", text: $filter)
+                .textFieldStyle(.plain)
+                .focused($filterFocused)
+                .accessibilityLabel("Filter requests")
+                // Drawn by hand: the system placeholder is too faint to read.
+                .overlay(alignment: .leading) {
+                    if filter.isEmpty {
+                        Text("Filter requests")
+                            .foregroundStyle(.primary.opacity(0.65))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            if !filter.isEmpty {
+                Button {
+                    filter = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Clear filter")
+                .help("Clear filter")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(width: 260)
+        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 7))
+        .overlay {
+            RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(
+                    filterFocused ? Color.accentColor : Color(nsColor: .secondaryLabelColor),
+                    lineWidth: filterFocused ? 2 : 1)
+        }
+        .contentShape(.rect)
+        .onTapGesture { filterFocused = true }
+    }
+
+    private func reload() {
+        let requests = loadHistory(limit: historyLimit)
+        guard requests != rows.map(\.request) else { return }  // unchanged: keep the selection for ⌘C
+        rows = requests.enumerated().map { LogRow(id: $0.offset, request: $0.element) }
+        selection.removeAll()
+    }
+
+    private func details(_ ids: Set<LogRow.ID>) -> String {
+        shown.filter { ids.contains($0.id) }.map(\.details).joined(separator: "\n\n")
+    }
+
+    private func copy(_ ids: Set<LogRow.ID>) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(details(ids), forType: .string)
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
@@ -263,6 +452,7 @@ struct SettingsView: View {
                 Text("op-whoasked then stays open and starts at login. Turning this off deletes the list.")
                     .foregroundStyle(.secondary)
                 if let loginProblem { Text(loginProblem).foregroundStyle(.red) }
+                if menuBar { Button("Show All Requests…") { AppMode.showLog() } }
                 if menuBar, loginStatus == .requiresApproval {
                     LabeledContent("Start at login needs your approval") {
                         Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
