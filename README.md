@@ -37,9 +37,13 @@ To remove op-whoasked, select **Remove op command**, then move the app to the Tr
 
 ## Menu bar
 
-To see recent requests later, open op-whoasked and turn on **Show recent requests in the menu bar**. op-whoasked then stays open with an icon in the menu bar and starts at login. The menu lists the last 20 requests, newest first: the session and command, then the time, terminal, repo and caller. Select a request to copy its details. The menu also has **Clear History**, **Settings…**, **Check for Updates…** and **Quit**.
+To see requests later, open op-whoasked and turn on **Show recent requests in the menu bar**. op-whoasked then stays open with an icon in the menu bar and starts at login. The menu lists the last 10 requests, newest first: the session and command, then the time, terminal, repo and caller. Point to a request to see all its details; select it to copy them. The menu also has **Show All Requests…**, **Clear History**, **Settings…**, **Check for Updates…** and **Quit**.
 
-A request joins the list when 1Password shows its prompt. The list is in `~/Library/Application Support/op-whoasked/history.jsonl` and holds only what the box shows. Turning the option off deletes it. To open the settings window while the menu bar icon shows, select **Settings…** or open op-whoasked again.
+**Show All Requests…** opens a window with the last 500 requests in a table: time, session, terminal, repo, folder, caller, command, result and wait. Click a column heading to sort by it. Type in the filter field to show only the requests whose session, terminal, repo, folder, caller, command or result contains the text. Select rows and press ⌘C, or Control-click and choose **Copy**, to copy their details. **Clear History…** deletes the list. The settings window has the same **Show All Requests…** button.
+
+**Result** says **Allowed** when `op` ended without an error after its prompt, and **Denied or failed** when it ended with one: `op` gives the same kind of exit for a denied prompt and for a failed command. **Waited** is how long `op` ran, in whole seconds. Requests from before 0.3.0 have no result.
+
+A request joins the list when 1Password shows its prompt, and the wrapper adds its result when `op` exits. The list is in `~/Library/Application Support/op-whoasked/history.jsonl` and holds only what the box shows, plus each result. Turning the option off deletes it. To open the settings window while the menu bar icon shows, select **Settings…** or open op-whoasked again.
 
 ## Choose the terminals
 

@@ -6,6 +6,7 @@ for real in ${(f)"$(whence -ap op)"}; do [[ ${real:A} != $self ]] && break; real
 [[ -n $real ]] || { print -u2 "op-whoasked: no real op found on PATH"; exit 127; }
 app=${OP_WHOASKED_APP:-/Applications/op-whoasked.app}
 [[ -x $app/Contents/MacOS/op-whoasked ]] || exec "$real" "$@"
+zmodload zsh/datetime 2>/dev/null
 
 # Once a day, the app checks for a new version in the background (Sparkle asks before it installs).
 # A running app (the menu bar item) checks by itself, and opening it again would show its window.
@@ -16,8 +17,23 @@ if (( ! $#recent )); then
   pgrep -qxf "$app/Contents/MacOS/op-whoasked" || open -g -j "$app" --args --check-updates >/dev/null 2>&1
 fi
 
+# The box puts this ID in its history line, so the result line below can name the request. Only the box gets it.
+id=$$.$EPOCHSECONDS
 # Its own stdin and output, so a caller that waits for op's output never waits on the box.
-( sleep 1; exec $app/Contents/MacOS/op-whoasked -- "$@" ) </dev/null >/dev/null 2>&1 &
+( export OP_WHOASKED_ID=$id; sleep 1; exec $app/Contents/MacOS/op-whoasked -- "$@" ) </dev/null >/dev/null 2>&1 &
 helper=$!
 trap 'kill $helper 2>/dev/null' EXIT
+start=$EPOCHREALTIME
 "$real" "$@"
+code=$?
+
+# When the box listed the request (the menu bar option is on), add how op ended and how long it ran.
+log_file=$HOME/Library/Application\ Support/op-whoasked/history.jsonl
+typeset -i waited=$(( ${EPOCHREALTIME:-0} - ${start:-0} ))
+if (( waited >= 1 )) && [[ -f $log_file ]] && /usr/bin/grep -qF "\"id\":\"$id\"" $log_file 2>/dev/null; then
+  # No clobber: if Clear History or the Settings switch deleted the file since the check, the append fails
+  # instead of making a new file.
+  setopt no_clobber
+  { print -r -- "{\"exit\":$code,\"id\":\"$id\",\"seconds\":$waited}" >> $log_file } 2>/dev/null
+fi
+exit $code

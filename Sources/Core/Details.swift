@@ -133,20 +133,37 @@ public struct Request: Codable, Equatable, Sendable {
     public var folder: String
     public var caller: String
     public var command: String
+    /// The wrapper's ID for the request, so its result line can find it. Lines from before 0.3.0 have none.
+    public var id: String?
+    /// From the wrapper's result line: op's exit code and how long op ran, in whole seconds.
+    public var exitCode: Int32?
+    public var seconds: Int?
 
     public init(
-        time: Date, session: String?, terminal: String, repo: String?, folder: String, caller: String, command: String
+        time: Date, session: String?, terminal: String, repo: String?, folder: String, caller: String, command: String,
+        id: String? = nil, exitCode: Int32? = nil, seconds: Int? = nil
     ) {
         (self.time, self.session, self.terminal, self.repo) = (time, session, terminal, repo)
         (self.folder, self.caller, self.command) = (folder, caller, command)
+        (self.id, self.exitCode, self.seconds) = (id, exitCode, seconds)
     }
 }
 
-/// The request history: one JSON object per line, oldest first. Each box appends its line; the menu bar trims it.
+/// The line the wrapper adds once op exits, for a request the box listed: `{"exit":0,"id":"…","seconds":4}`.
+private struct RequestResult: Decodable {
+    var exit: Int32
+    var id: String
+    var seconds: Int
+}
+
+/// The request history: one JSON object per line, oldest first. Each box appends its request line, the wrapper
+/// appends the request's result line, and the menu bar trims the file.
 public let historyURL = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/op-whoasked/history.jsonl")
 
-public let historyLimit = 20
+/// The requests the history keeps, and the requests the menu lists.
+public let historyLimit = 500
+public let menuLimit = 10
 
 public func historyLine(_ request: Request) -> String {
     let encoder = JSONEncoder()
@@ -155,20 +172,64 @@ public func historyLine(_ request: Request) -> String {
     return String(decoding: (try? encoder.encode(request)) ?? Data(), as: UTF8.self) + "\n"
 }
 
-/// The newest `limit` requests, newest first. A line that does not parse is skipped.
+/// The newest `limit` requests, newest first, each with its result when the history has one.
+/// A line that does not parse is skipped.
 public func recentRequests(fromHistory text: String, limit: Int) -> [Request] {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
-    return text.split(whereSeparator: \.isNewline).reversed()
-        .compactMap { try? decoder.decode(Request.self, from: Data($0.utf8)) }
-        .prefix(limit).map { $0 }
+    var requests: [Request] = []
+    var results: [String: RequestResult] = [:]
+    for line in text.split(whereSeparator: \.isNewline) {
+        let data = Data(line.utf8)
+        if let request = try? decoder.decode(Request.self, from: data) {
+            requests.append(request)
+        } else if let result = try? decoder.decode(RequestResult.self, from: data) {
+            results[result.id] = result
+        }
+    }
+    return requests.reversed().prefix(limit).map { request in
+        guard let id = request.id, let result = results[id] else { return request }
+        var request = request
+        (request.exitCode, request.seconds) = (result.exit, result.seconds)
+        return request
+    }
 }
 
-/// The last `keep` lines, or nil when the history is short enough already.
+/// The history from its `keep`th newest request on, or nil when it holds no more requests than that. The result
+/// lines after a kept request stay with it. Only a request line has a `"time":` key; inside a value a quote is escaped.
 public func trimmedHistory(_ text: String, keep: Int) -> String? {
     let lines = text.split(whereSeparator: \.isNewline)
-    guard lines.count > keep else { return nil }
-    return lines.suffix(keep).joined(separator: "\n") + "\n"
+    let requestLines = lines.indices.filter { lines[$0].contains("\"time\":") }
+    guard keep > 0, requestLines.count > keep else { return nil }
+    return lines[requestLines[requestLines.count - keep]...].joined(separator: "\n") + "\n"
+}
+
+/// The Result column: op's exit code after the prompt. Nil when the wrapper wrote no result (before 0.3.0, or op
+/// was stopped).
+public func resultText(exitCode: Int32?) -> String? {
+    exitCode.map { $0 == 0 ? "Allowed" : "Denied or failed" }
+}
+
+/// Every detail of a request, one per line, for the menu's tooltip and for Copy.
+public func requestDetails(_ request: Request, time: String) -> String {
+    let details: [(String, String?)] = [
+        ("Time", time), ("Session", request.session), ("Terminal", request.terminal), ("Repo", request.repo),
+        ("Folder", request.folder), ("Caller", request.caller), ("Command", request.command),
+        ("Result", resultText(exitCode: request.exitCode)), ("Waited", request.seconds.map { "\($0) s" }),
+    ]
+    return details.compactMap { key, value in value.map { "\(key): \($0)" } }.joined(separator: "\n")
+}
+
+/// True when the filter is empty, or the session, terminal, repo, folder, caller, command or result contains it
+/// (case and accents ignored). Time and wait are not searched.
+public func requestMatches(_ request: Request, filter: String) -> Bool {
+    let filter = filter.trimmingCharacters(in: .whitespaces)
+    guard !filter.isEmpty else { return true }
+    let values = [
+        request.session, request.terminal, request.repo, request.folder, request.caller, request.command,
+        resultText(exitCode: request.exitCode),
+    ]
+    return values.contains { $0?.range(of: filter, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
 }
 
 /// The second line of a request in the menu: when, where and who, skipping what is unknown.
