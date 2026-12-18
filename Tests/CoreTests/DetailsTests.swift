@@ -54,18 +54,10 @@ import Testing
     #expect(wrapperStatus(existing: "\u{7F}ELF binary of some other op") == .other)
 }
 
-@Test func defaultAppListParsesToDefaults() {
-    #expect(allowedApps(fromList: defaultAppList) == defaultAllowedApps)
-}
-
-@Test func updatedAppListTurnsOneAppOnOrOff() {
-    let on = updatedAppList(nil, app: "Terminal", enabled: true)
-    #expect(allowedApps(fromList: on) == ["Rex Server", "Terminal"])
-    #expect(on.hasPrefix("# Apps that show"))
-    #expect(on.hasSuffix("Terminal\n"))
-    let off = updatedAppList(on, app: "Rex Server", enabled: false)
-    #expect(allowedApps(fromList: off) == ["Terminal"])
-    #expect(allowedApps(fromList: updatedAppList(off, app: "Terminal", enabled: true)) == ["Terminal"])
+@Test func recentlyAskedPutsNewestFirstOnce() {
+    #expect(recentlyAsked([], adding: "Tabby") == ["Tabby"])
+    #expect(recentlyAsked(["Tabby", "Hyper"], adding: "Hyper") == ["Hyper", "Tabby"])
+    #expect(recentlyAsked(["a", "b"], adding: "c", limit: 2) == ["c", "a"])
 }
 
 @Test func terminalNameShowsRexForItsServer() {

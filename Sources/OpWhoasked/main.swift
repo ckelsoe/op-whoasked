@@ -41,8 +41,13 @@ while pid > 1, let proc = parent(of: pid) {
 }
 guard let app else { exit(0) }
 
-let allowed = (try? String(contentsOf: appListURL, encoding: .utf8)).map(allowedApps(fromList:)) ?? defaultAllowedApps
-guard allowed.contains(app.name) else { exit(0) }
+guard AppMode.allowedAppNames.contains(app.name) else {
+    // The settings window offers the apps that ran op, so nobody has to type an app name.
+    let asked = UserDefaults.standard.stringArray(forKey: AppMode.askedAppsKey) ?? []
+    UserDefaults.standard.set(recentlyAsked(asked, adding: app.name), forKey: AppMode.askedAppsKey)
+    CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)  // written before exit
+    exit(0)
+}
 
 func repoName(from folder: String) -> String? {
     var url = URL(fileURLWithPath: folder)
