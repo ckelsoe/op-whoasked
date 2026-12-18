@@ -25,7 +25,7 @@ When the Claude Code name differs from the Rex tab name, a **Claude** row shows 
 2. Open op-whoasked. In its window, select **Install op command**. This puts the wrapper in `~/.local/bin/op`.
 3. Make sure `~/.local/bin` comes before Homebrew on `PATH`. The window shows which `op` your shell runs and warns you when it is not the wrapper.
 
-op-whoasked checks for updates once a day: when you use `op`, or by itself while the menu bar icon shows. It asks before it installs one. To check now, open op-whoasked and select **Check for Updates**.
+op-whoasked checks for updates once a day: when you use `op`, or by itself while the menu bar icon shows. It asks before it installs one. To quit op-whoasked, press ⌘Q, close its window, or select **Quit** in the menu bar menu. To check now, open op-whoasked and select **Check for Updates**.
 
 To remove op-whoasked, select **Remove op command**, then move the app to the Trash.
 
