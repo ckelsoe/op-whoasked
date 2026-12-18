@@ -96,15 +96,32 @@ func claudeSessionName() -> String? {
 }
 
 let claudeName = claudeSessionName()
-let session = [tabName, claudeName].compactMap { $0 }.first { !$0.isEmpty }
+let request = Request(
+    time: Date(), session: [tabName, claudeName].compactMap { $0 }.first { !$0.isEmpty },
+    terminal: terminalName(app.name), repo: repoName(from: folder),
+    folder: folder.hasPrefix(home) ? "~" + folder.dropFirst(home.count) : folder,
+    caller: callerSummary(Array(names.prefix(app.depth))), command: commandSummary(opArgs))
 var rows: [(key: String, value: String, large: Bool)] = []
-if let session { rows.append(("Session", session, true)) }
-rows.append(("Terminal", terminalName(app.name), false))
-if let claudeName, claudeName != session { rows.append(("Claude", claudeName, false)) }
-if let repo = repoName(from: folder) { rows.append(("Repo", repo, false)) }
-rows.append(("Folder", folder.hasPrefix(home) ? "~" + folder.dropFirst(home.count) : folder, false))
-rows.append(("Caller", callerSummary(Array(names.prefix(app.depth))), false))
-rows.append(("Command", commandSummary(opArgs), false))
+if let session = request.session { rows.append(("Session", session, true)) }
+rows.append(("Terminal", request.terminal, false))
+if let claudeName, claudeName != request.session { rows.append(("Claude", claudeName, false)) }
+if let repo = request.repo { rows.append(("Repo", repo, false)) }
+rows.append(("Folder", request.folder, false))
+rows.append(("Caller", request.caller, false))
+rows.append(("Command", request.command, false))
+
+// With the menu bar option on, the request joins the history the menu lists. O_APPEND keeps lines from two boxes
+// whole; the menu bar trims the file.
+func logRequest() {
+    guard UserDefaults.standard.bool(forKey: AppMode.menuBarKey) else { return }
+    try? FileManager.default.createDirectory(
+        at: historyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let file = open(historyURL.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+    guard file >= 0 else { return }
+    let line = Array(historyLine(request).utf8)
+    _ = write(file, line, line.count)
+    close(file)
+}
 
 // MARK: The box
 
@@ -176,9 +193,15 @@ func flipped(_ rect: CGRect) -> CGRect {
     CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
 }
 
+var logged = false
+
 func place() {
     if getppid() == 1 { exit(0) }  // the wrapper died without killing us
     let prompt = promptRect()
+    if prompt != nil, !logged {  // a request counts once 1Password shows its prompt
+        logged = true
+        logRequest()
+    }
     let anchor = prompt.map { flipped($0) }.map { CGPoint(x: $0.midX, y: $0.midY) } ?? NSEvent.mouseLocation
     let screen = NSScreen.screens.first { $0.frame.contains(anchor) } ?? NSScreen.screens.first
     guard let screen else { return }

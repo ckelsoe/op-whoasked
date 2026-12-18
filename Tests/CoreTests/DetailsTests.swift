@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import Core
@@ -91,4 +92,22 @@ import Testing
     #expect(left.origin == CGPoint(x: 438, y: 200))
     let none = panelFrame(prompt: nil, panel: panel, screen: screen)
     #expect(none.origin == CGPoint(x: 400, y: 144))
+}
+
+@Test func historyKeepsNewestFirstAndSkipsBadLines() {
+    let old = Request(
+        time: Date(timeIntervalSince1970: 0), session: "deploy-fix", terminal: "Rex", repo: "my-service",
+        folder: "~/src/my-service", caller: "claude", command: "op item get")
+    var new = old
+    new.time = Date(timeIntervalSince1970: 60)
+    new.session = nil
+    let text = historyLine(old) + "not json\n" + historyLine(new)
+    #expect(recentRequests(fromHistory: text, limit: 10) == [new, old])
+    #expect(recentRequests(fromHistory: text, limit: 1) == [new])
+    #expect(requestSubtitle(old, time: "9:41") == "9:41 · Rex · my-service · claude")
+}
+
+@Test func trimmedHistoryKeepsLastLines() {
+    #expect(trimmedHistory("a\nb\nc\n", keep: 3) == nil)
+    #expect(trimmedHistory("a\nb\nc\n", keep: 2) == "b\nc\n")
 }

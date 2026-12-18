@@ -1,17 +1,28 @@
 import AppKit
 import Core
+import ServiceManagement
 import Sparkle
 import SwiftUI
 
-/// op-whoasked opened as an app: the settings window, or (`--check-updates`, from the wrapper once a day) a quiet
-/// Sparkle check that quits when it is done.
+/// op-whoasked opened as an app: the settings window, the menu bar item when that option is on, or
+/// (`--check-updates`, from the wrapper once a day) a quiet Sparkle check that quits when it is done.
 enum AppMode {
+    static let menuBarKey = "ShowMenuBar"
+    static var menuBarOn: Bool { UserDefaults.standard.bool(forKey: menuBarKey) }
+    private(set) static var controller: SPUStandardUpdaterController?
+    private static var settingsWindow: NSWindow?
+    private static var statusItem: NSStatusItem?
+    private static let historyMenu = HistoryMenu()
+
     static func run(checkOnly: Bool) -> Never {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
-        let delegate = UpdaterDelegate(quitWhenDone: checkOnly)
+        refreshWrapper()
+        let delegate = AppDelegate(quitWhenDone: checkOnly)
+        application.delegate = delegate
         let controller = SPUStandardUpdaterController(
             startingUpdater: true, updaterDelegate: delegate, userDriverDelegate: delegate)
+        self.controller = controller
         if checkOnly {
             guard controller.updater.automaticallyChecksForUpdates else { exit(0) }
             controller.updater.checkForUpdatesInBackground()
@@ -20,33 +31,150 @@ enum AppMode {
                 try? await Task.sleep(for: .seconds(120))
                 if !application.windows.contains(where: \.isVisible) { exit(0) }
             }
+        } else if menuBarOn {
+            showStatusItem(true)  // at login, and when opened again later: the window waits for a click
         } else {
-            showSettings(updater: controller.updater)
+            showSettings()
         }
-        withExtendedLifetime((delegate, controller)) { application.run() }
+        withExtendedLifetime(delegate) { application.run() }
         exit(0)
     }
 
-    private static func showSettings(updater: SPUUpdater) {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(updater: updater)))
-        window.title = "op-whoasked"
-        window.styleMask = [.titled, .closable]
-        window.center()
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) {
-            _ in exit(0)
+    static func showSettings() {
+        guard let controller else { return }
+        if settingsWindow == nil {
+            let view = SettingsView(updater: controller.updater)
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "op-whoasked"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: window, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    settingsWindow = nil
+                    if !menuBarOn { exit(0) }
+                }
+            }
+            settingsWindow = window
         }
-        window.makeKeyAndOrderFront(nil)
+        settingsWindow?.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate()
     }
+
+    /// The settings switch: the menu bar item plus a login item. Turning it off deletes the history.
+    static func setMenuBar(_ on: Bool) -> String? {
+        UserDefaults.standard.set(on, forKey: menuBarKey)
+        showStatusItem(on)
+        if !on { try? FileManager.default.removeItem(at: historyURL) }
+        do {
+            if on {
+                try SMAppService.mainApp.register()
+            } else if SMAppService.mainApp.status != .notRegistered {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            return error.localizedDescription
+        }
+        return nil
+    }
+
+    /// An update brings a new wrapper: an installed one of ours is replaced so it matches this version.
+    private static func refreshWrapper() {
+        guard let bundled = Bundle.main.url(forResource: "op", withExtension: nil),
+            let new = try? Data(contentsOf: bundled), let old = try? Data(contentsOf: wrapperURL), new != old,
+            wrapperStatus(existing: String(decoding: old, as: UTF8.self)) == .ours
+        else { return }
+        // A rename swaps it in one step, so an op call never finds it half written or not executable.
+        let temp = wrapperURL.appendingPathExtension("new")
+        guard (try? new.write(to: temp)) != nil,
+            (try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: temp.path)) != nil
+        else { return }
+        rename(temp.path, wrapperURL.path)
+    }
+
+    private static func showStatusItem(_ on: Bool) {
+        if on, statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(
+                systemSymbolName: "person.badge.key", accessibilityDescription: "op-whoasked")
+            item.menu = NSMenu()
+            item.menu?.delegate = historyMenu
+            statusItem = item
+        } else if !on, let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
 }
 
-final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
+/// The menu bar item's menu, built each time it opens from the history the boxes write.
+final class HistoryMenu: NSObject, NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let text = (try? String(contentsOf: historyURL, encoding: .utf8)) ?? ""
+        // shortcut: a box that appends between this read and the write loses its line; fine for a recent list.
+        if let trimmed = trimmedHistory(text, keep: historyLimit) {
+            try? trimmed.write(to: historyURL, atomically: true, encoding: .utf8)
+        }
+        let requests = recentRequests(fromHistory: text, limit: historyLimit)
+        menu.addItem(.sectionHeader(title: requests.isEmpty ? "No 1Password requests yet" : "1Password requests"))
+        for request in requests {
+            let time =
+                Calendar.current.isDateInToday(request.time)
+                ? request.time.formatted(date: .omitted, time: .shortened)
+                : request.time.formatted(date: .abbreviated, time: .shortened)
+            let title = "\(request.session ?? request.terminal): \(request.command)"
+            let item = add(title, #selector(copyRequest), to: menu)
+            item.subtitle = requestSubtitle(request, time: time)
+            item.representedObject = "\(item.title) · \(item.subtitle ?? "") · \(request.folder)"
+        }
+        menu.addItem(.separator())
+        if !requests.isEmpty { add("Clear History", #selector(clear), to: menu) }
+        add("Settings…", #selector(settings), to: menu)
+        let update = NSMenuItem(
+            title: "Check for Updates…", action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+            keyEquivalent: "")
+        update.target = AppMode.controller
+        menu.addItem(update)
+        menu.addItem(.separator())
+        menu.addItem(
+            NSMenuItem(title: "Quit op-whoasked", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    @discardableResult
+    private func add(_ title: String, _ action: Selector, to menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        menu.addItem(item)
+        return item
+    }
+
+    // A row with an action reads at full strength; a click copies the request's details.
+    @objc private func copyRequest(_ item: NSMenuItem) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.representedObject as? String ?? item.title, forType: .string)
+    }
+
+    @objc private func clear() { try? FileManager.default.removeItem(at: historyURL) }
+    @objc private func settings() { AppMode.showSettings() }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
     let quitWhenDone: Bool
 
     init(quitWhenDone: Bool) { self.quitWhenDone = quitWhenDone }
 
-    // op-whoasked runs only when needed, so after an update there is nothing to start again.
-    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool { false }
+    // Opening the app again while its menu bar item runs shows the settings window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        AppMode.showSettings()
+        return false
+    }
+
+    // Without the menu bar item op-whoasked runs only when needed, so after an update there is nothing to start.
+    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool { AppMode.menuBarOn }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         if quitWhenDone { NSApplication.shared.terminate(nil) }
@@ -69,8 +197,10 @@ struct SettingsView: View {
     @State private var allowed: Set<String> = []
     @State private var checksAutomatically = false
     @State private var problem: String?
+    @AppStorage(AppMode.menuBarKey) private var menuBar = false
+    @State private var loginStatus = SMAppService.mainApp.status
+    @State private var loginProblem: String?
 
-    private let wrapperURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/op")
     private var bundledWrapper: URL? { Bundle.main.url(forResource: "op", withExtension: nil) }
 
     var body: some View {
@@ -95,6 +225,24 @@ struct SettingsView: View {
                 let others = allowed.subtracting(installedTerminals.map(\.processAppName)).sorted()
                 if !others.isEmpty { LabeledContent("Other apps", value: others.joined(separator: ", ")) }
                 Button("Edit Other Apps…", action: editList)
+            }
+            Section("Menu bar") {
+                Toggle(
+                    "Show recent requests in the menu bar",
+                    isOn: Binding(
+                        get: { menuBar },
+                        set: {
+                            loginProblem = AppMode.setMenuBar($0)
+                            loginStatus = SMAppService.mainApp.status
+                        }))
+                Text("op-whoasked then stays open and starts at login. Turning this off deletes the list.")
+                    .foregroundStyle(.secondary)
+                if let loginProblem { Text(loginProblem).foregroundStyle(.red) }
+                if menuBar, loginStatus == .requiresApproval {
+                    LabeledContent("Start at login needs your approval") {
+                        Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                }
             }
             Section("Updates") {
                 Toggle("Check for updates automatically", isOn: $checksAutomatically)

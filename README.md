@@ -25,7 +25,7 @@ When the Claude Code name differs from the Rex tab name, a **Claude** row shows 
 2. Open op-whoasked. In its window, select **Install op command**. This puts the wrapper in `~/.local/bin/op`.
 3. Make sure `~/.local/bin` comes before Homebrew on `PATH`. The window shows which `op` your shell runs and warns you when it is not the wrapper.
 
-op-whoasked checks for updates once a day, when you use `op`. It asks before it installs one. To check now, open op-whoasked and select **Check for Updates**.
+op-whoasked checks for updates once a day: when you use `op`, or by itself while the menu bar icon shows. It asks before it installs one. To check now, open op-whoasked and select **Check for Updates**.
 
 To remove op-whoasked, select **Remove op command**, then move the app to the Trash.
 
@@ -34,6 +34,12 @@ To remove op-whoasked, select **Remove op command**, then move the app to the Tr
 - The wrapper has the same name as the real `op` and comes first on `PATH`, so every program that runs `op` by name runs the wrapper. It starts the real `op`. If `op` still runs after one second, it starts the box. When `op` exits, it stops the box.
 - The box collects the details itself: the parent processes, the current folder and, in Rex, the session and tab names from the `rex` command. It shows only the `op` subcommand (`op item get`), never item names, references or values.
 - The box sits beside the 1Password prompt. It never takes focus and ignores the mouse.
+
+## Menu bar
+
+To see recent requests later, open op-whoasked and turn on **Show recent requests in the menu bar**. op-whoasked then stays open with an icon in the menu bar and starts at login. The menu lists the last 20 requests, newest first: the session and command, then the time, terminal, repo and caller. Select a request to copy its details. The menu also has **Clear History**, **Settings…**, **Check for Updates…** and **Quit**.
+
+A request joins the list when 1Password shows its prompt. The list is in `~/Library/Application Support/op-whoasked/history.jsonl` and holds only what the box shows. Turning the option off deletes it. To open the settings window while the menu bar icon shows, select **Settings…** or open op-whoasked again.
 
 ## Choose the terminals
 

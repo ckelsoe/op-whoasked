@@ -10,7 +10,9 @@ A macOS 26 helper that shows who is asking beside each 1Password CLI (`op`) prom
 ## Where things are
 
 - `bin/op` is the wrapper. Every version keeps the line `# op-whoasked wrapper` (`wrapperMarker`): the app uses it to tell its wrapper from another program's `op` and never replaces or deletes that other program.
-- `Sources/OpWhoasked/main.swift` is the box. With `--` it reads the process tree, Rex and Claude Code details and shows the box. Any other start goes to `AppMode.swift`: the settings window, or `--check-updates` (the wrapper starts it once a day).
+- `Sources/OpWhoasked/main.swift` is the box. With `--` it reads the process tree, Rex and Claude Code details and shows the box. Any other start goes to `AppMode.swift`: the settings window, the menu bar item when `ShowMenuBar` is on (no window at launch; opening the app again shows it), or `--check-updates` (the wrapper starts it once a day).
+- With `ShowMenuBar` on, the box appends one line to `historyURL` when it first finds the prompt; the menu reads and trims it. The switch also adds a login item (`SMAppService.mainApp`).
+- Each app start replaces an installed wrapper of ours that differs from the bundled one, so an update brings its wrapper. The wrapper skips its daily `open` while the app runs: opening a running app shows its window.
 - The settings window lists the terminals in `knownTerminals` (`Sources/Core/Details.swift`) that are installed. The switches edit `~/.config/op-whoasked/apps.txt`; the box reads only that file.
 - Put decision logic in `Sources/Core/` with a Swift Testing test in `Tests/CoreTests/`; the app target cannot be unit tested.
 

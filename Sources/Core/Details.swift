@@ -59,6 +59,8 @@ public enum WrapperStatus: Equatable {
 /// Every version of the wrapper has this line, so the app never replaces or deletes another program's `op`.
 public let wrapperMarker = "# op-whoasked wrapper"
 
+public let wrapperURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/op")
+
 public func wrapperStatus(existing text: String?) -> WrapperStatus {
     guard let text else { return .absent }
     return text.contains(wrapperMarker) ? .ours : .other
@@ -130,4 +132,56 @@ public func panelFrame(prompt: CGRect?, panel: CGSize, screen: CGRect, gap: CGFl
     x = min(max(x, screen.minX), screen.maxX - panel.width)
     let y = min(max(prompt.minY, screen.minY), screen.maxY - panel.height)
     return CGRect(x: x, y: y, width: panel.width, height: panel.height)
+}
+
+/// One 1Password request, as the box showed it. The menu bar lists these; it never holds item names or values.
+public struct Request: Codable, Equatable, Sendable {
+    public var time: Date
+    public var session: String?
+    public var terminal: String
+    public var repo: String?
+    public var folder: String
+    public var caller: String
+    public var command: String
+
+    public init(
+        time: Date, session: String?, terminal: String, repo: String?, folder: String, caller: String, command: String
+    ) {
+        (self.time, self.session, self.terminal, self.repo) = (time, session, terminal, repo)
+        (self.folder, self.caller, self.command) = (folder, caller, command)
+    }
+}
+
+/// The request history: one JSON object per line, oldest first. Each box appends its line; the menu bar trims it.
+public let historyURL = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support/op-whoasked/history.jsonl")
+
+public let historyLimit = 20
+
+public func historyLine(_ request: Request) -> String {
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    encoder.outputFormatting = .sortedKeys
+    return String(decoding: (try? encoder.encode(request)) ?? Data(), as: UTF8.self) + "\n"
+}
+
+/// The newest `limit` requests, newest first. A line that does not parse is skipped.
+public func recentRequests(fromHistory text: String, limit: Int) -> [Request] {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return text.split(whereSeparator: \.isNewline).reversed()
+        .compactMap { try? decoder.decode(Request.self, from: Data($0.utf8)) }
+        .prefix(limit).map { $0 }
+}
+
+/// The last `keep` lines, or nil when the history is short enough already.
+public func trimmedHistory(_ text: String, keep: Int) -> String? {
+    let lines = text.split(whereSeparator: \.isNewline)
+    guard lines.count > keep else { return nil }
+    return lines.suffix(keep).joined(separator: "\n") + "\n"
+}
+
+/// The second line of a request in the menu: when, where and who, skipping what is unknown.
+public func requestSubtitle(_ request: Request, time: String) -> String {
+    [time, request.terminal, request.repo, request.caller].compactMap { $0 }.joined(separator: " · ")
 }
