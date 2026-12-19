@@ -37,7 +37,7 @@ To remove op-whoasked, select **Remove op command**, then move the app to the Tr
 
 ## Menu bar
 
-To see requests later, open op-whoasked and turn on **Show recent requests in the menu bar**. op-whoasked then stays open with an icon in the menu bar and starts at login. The menu lists the last 10 requests, newest first: the session and command, then the time, terminal, repo and caller. Point to a request to see all its details; select it to copy them. The menu also has **Show All Requests…**, **Clear History**, **Settings…**, **Check for Updates…** and **Quit**.
+To see requests later, open op-whoasked and turn on **Show recent requests in the menu bar**. op-whoasked then stays open with an icon in the menu bar and starts at login. The menu lists the last 10 requests, newest first: the session and command, then the time, terminal, repo and caller. Point to a request to open a panel with all its details in two columns. The panel has **Copy Details** and **Show in Log Window**, which opens the window below with that request selected. The menu also has **Show All Requests…**, **Clear History**, **Settings…**, **Check for Updates…** and **Quit**.
 
 **Show All Requests…** opens a window with the last 500 requests in a table: time, session, terminal, repo, folder, caller, command, result and wait. Click a column heading to sort by it. Type in the filter field to show only the requests whose session, terminal, repo, folder, caller, command or result contains the text. Select rows and press ⌘C, or Control-click and choose **Copy**, to copy their details. **Clear History…** deletes the list. The settings window has the same **Show All Requests…** button.
 

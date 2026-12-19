@@ -94,9 +94,15 @@ enum AppMode {
     }
 
     /// The log window: every kept request in a table. The history exists only while the menu bar option is on.
-    static func showLog() {
+    /// With a request, a new window opens with that request selected.
+    static func showLog(selecting request: Request? = nil) {
+        if request != nil {
+            logWindow?.setFrameAutosaveName("")  // free the name now: the closed window may live until this turn ends
+            logWindow?.close()
+            logWindow = nil
+        }
         if logWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: LogView()))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: LogView(select: request)))
             window.title = "1Password Requests"
             window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             window.isReleasedWhenClosed = false
@@ -104,10 +110,12 @@ enum AppMode {
             if !window.setFrameUsingName("RequestLog") { window.center() }  // restore first, then save changes
             window.setFrameAutosaveName("RequestLog")
             // A new window each time: it opens unfiltered, newest first, and stops reading the history when closed.
+            let closing = ObjectIdentifier(window)
             NotificationCenter.default.addObserver(
                 forName: NSWindow.willCloseNotification, object: window, queue: .main
             ) { _ in
-                MainActor.assumeIsolated { logWindow = nil }
+                // Only this window: a window that replaced it stays.
+                MainActor.assumeIsolated { if logWindow.map(ObjectIdentifier.init) == closing { logWindow = nil } }
             }
             logWindow = window
         }
@@ -171,10 +179,10 @@ final class HistoryMenu: NSObject, NSMenuDelegate {
         for request in requests {
             let time = shortTime(request.time)
             let title = "\(request.session ?? request.terminal): \(request.command)"
-            let item = add(title, #selector(copyRequest), to: menu)
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             item.subtitle = requestSubtitle(request, time: time)
-            item.toolTip = requestDetails(request, time: time)
-            item.representedObject = item.toolTip
+            item.submenu = detailsMenu(request, time: time)  // opens on hover
+            menu.addItem(item)
         }
         if !requests.isEmpty { add("Show All Requests…", #selector(showLog), to: menu) }
         menu.addItem(.separator())
@@ -198,11 +206,26 @@ final class HistoryMenu: NSObject, NSMenuDelegate {
         return item
     }
 
-    // A row with an action reads at full strength; a click copies the request's details.
+    /// The panel beside a request row: every known detail in two columns, then Copy Details and Show in Log Window.
+    private func detailsMenu(_ request: Request, time: String) -> NSMenu {
+        let menu = NSMenu()
+        let view = NSHostingView(rootView: RequestDetailsView(rows: requestDetailRows(request, time: time)))
+        view.frame.size = view.fittingSize
+        let details = NSMenuItem()
+        details.view = view
+        menu.addItem(details)
+        menu.addItem(.separator())
+        add("Copy Details", #selector(copyRequest), to: menu).representedObject = requestDetails(request, time: time)
+        add("Show in Log Window", #selector(showInLog), to: menu).representedObject = request
+        return menu
+    }
+
     @objc private func copyRequest(_ item: NSMenuItem) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(item.representedObject as? String ?? item.title, forType: .string)
+        NSPasteboard.general.setString(item.representedObject as? String ?? "", forType: .string)
     }
+
+    @objc private func showInLog(_ item: NSMenuItem) { AppMode.showLog(selecting: item.representedObject as? Request) }
 
     @objc private func clear() { try? FileManager.default.removeItem(at: historyURL) }
     @objc private func settings() { AppMode.showSettings() }
@@ -243,14 +266,42 @@ nonisolated private struct LogRow: Identifiable {
     var details: String { requestDetails(request, time: shortTime(request.time)) }
 }
 
+/// Every known detail of a request in two columns: labels on the right edge of the first, values in the second.
+private struct RequestDetailsView: View {
+    let rows: [(label: String, value: String)]
+
+    var body: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 3) {
+            ForEach(rows.indices, id: \.self) { index in
+                GridRow {
+                    Text(rows[index].label)
+                        .foregroundStyle(.secondary)
+                        .gridColumnAlignment(.trailing)
+                    Text(middleTruncated(rows[index].value, to: 60))
+                        .fontWeight(rows[index].label == "Session" ? .semibold : .regular)
+                }
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Every kept request, newest first: sort by any column, filter, copy rows, clear the history.
 struct LogView: View {
+    /// The request that Show in Log Window asked for: selected on the first read of the history.
+    private let select: Request?
     @State private var rows: [LogRow] = []
     @State private var filter = ""
     @State private var sortOrder = [KeyPathComparator(\LogRow.time, order: .reverse)]
     @State private var selection = Set<LogRow.ID>()
     @State private var confirmClear = false
     @FocusState private var filterFocused: Bool
+
+    init(select: Request? = nil) { self.select = select }
 
     private var shown: [LogRow] {
         rows.filter { requestMatches($0.request, filter: filter) }.sorted(using: sortOrder)
@@ -359,8 +410,12 @@ struct LogView: View {
     private func reload() {
         let requests = loadHistory(limit: historyLimit)
         guard requests != rows.map(\.request) else { return }  // unchanged: keep the selection for ⌘C
+        let first = rows.isEmpty
         rows = requests.enumerated().map { LogRow(id: $0.offset, request: $0.element) }
-        selection.removeAll()
+        selection = []
+        if first, let select, let row = rows.first(where: { isSameRequest($0.request, select) }) {
+            selection = [row.id]
+        }
     }
 
     private func details(_ ids: Set<LogRow.ID>) -> String {
