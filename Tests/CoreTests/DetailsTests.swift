@@ -151,10 +151,28 @@ private func request(_ minute: Double, id: String? = nil) -> Request {
     #expect(resultText(exitCode: nil) == nil)
     var done = request(1)
     (done.exitCode, done.seconds, done.repo) = (0, 4, nil)
+    // Known details only: no Repo row.
+    #expect(
+        requestDetailRows(done, time: "9:41").map(\.label)
+            == ["Time", "Session", "Terminal", "Folder", "Caller", "Command", "Result", "Waited"])
+    #expect(requestDetailRows(request(1), time: "9:41").last?.label == "Command")  // no result yet
     #expect(
         requestDetails(done, time: "9:41")
             == "Time: 9:41\nSession: deploy-fix\nTerminal: Rex\nFolder: ~/src/my-service\nCaller: claude\n"
             + "Command: op item get\nResult: Allowed\nWaited: 4 s")
+}
+
+@Test func sameRequestMatchesOnID() {
+    var pending = request(1)
+    pending.id = "4242.1797699000"
+    var done = pending
+    (done.exitCode, done.seconds) = (0, 4)
+    var other = pending
+    other.id = "4243.1797699000"
+    #expect(isSameRequest(pending, done))  // the result arrived after the menu read it
+    #expect(!isSameRequest(pending, other))
+    #expect(isSameRequest(request(1), request(1)))  // lines from before 0.3.0: no ID
+    #expect(!isSameRequest(request(1), request(2)))
 }
 
 @Test func filterMatchesAnyDetail() {

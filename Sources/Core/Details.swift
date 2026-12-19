@@ -210,14 +210,26 @@ public func resultText(exitCode: Int32?) -> String? {
     exitCode.map { $0 == 0 ? "Allowed" : "Denied or failed" }
 }
 
-/// Every detail of a request, one per line, for the menu's tooltip and for Copy.
-public func requestDetails(_ request: Request, time: String) -> String {
+/// Every known detail of a request as (label, value): the time, the box's details, then the result and wait. The
+/// menu's details panel lists these rows.
+public func requestDetailRows(_ request: Request, time: String) -> [(label: String, value: String)] {
     let details: [(String, String?)] = [
         ("Time", time), ("Session", request.session), ("Terminal", request.terminal), ("Repo", request.repo),
         ("Folder", request.folder), ("Caller", request.caller), ("Command", request.command),
         ("Result", resultText(exitCode: request.exitCode)), ("Waited", request.seconds.map { "\($0) s" }),
     ]
-    return details.compactMap { key, value in value.map { "\(key): \($0)" } }.joined(separator: "\n")
+    return details.compactMap { label, value in value.map { (label, $0) } }
+}
+
+/// Whether two reads of the history hold the same request. The ID still matches after op's result arrives; lines
+/// from before 0.3.0 have no ID, and match on every detail.
+public func isSameRequest(_ a: Request, _ b: Request) -> Bool {
+    a.id != nil || b.id != nil ? a.id == b.id : a == b
+}
+
+/// Every known detail of a request, one "Label: value" per line, for Copy.
+public func requestDetails(_ request: Request, time: String) -> String {
+    requestDetailRows(request, time: time).map { "\($0.label): \($0.value)" }.joined(separator: "\n")
 }
 
 /// True when the filter is empty, or the session, terminal, repo, folder, caller, command or result contains it
