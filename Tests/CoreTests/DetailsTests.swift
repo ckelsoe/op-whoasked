@@ -43,9 +43,9 @@ import Testing
         {"type":"custom-title","customTitle":"deploy-fix"}
         {"type":"ai-title","aiTitle":"Later title"}
         """
-    #expect(claudeTitle(fromTranscript: transcript) == "deploy-fix")
-    #expect(claudeTitle(fromTranscript: #"{"type":"ai-title","aiTitle":"Made"}"#) == "Made")
-    #expect(claudeTitle(fromTranscript: "") == nil)
+    #expect(claudeTitle(fromTranscript: Data(transcript.utf8)) == "deploy-fix")
+    #expect(claudeTitle(fromTranscript: Data(#"{"type":"ai-title","aiTitle":"Made"}"#.utf8)) == "Made")
+    #expect(claudeTitle(fromTranscript: Data()) == nil)
 }
 
 @Test func wrapperStatusNeverClaimsAnotherOp() {

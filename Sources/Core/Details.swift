@@ -77,19 +77,30 @@ public func renamedTabLabel(_ label: String?, windowID: String) -> String? {
 }
 
 /// The Claude Code session's name from its transcript: the last `/rename` (custom-title), else the last title
-/// Claude made (ai-title).
-public func claudeTitle(fromTranscript transcript: String) -> String? {
-    var custom: String?
-    var made: String?
-    for line in transcript.split(separator: "\n")
-    where line.contains("\"custom-title\"") || line.contains("\"ai-title\"") {
-        guard let data = line.data(using: .utf8),
-            let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else { continue }
-        if record["type"] as? String == "custom-title" { custom = record["customTitle"] as? String ?? custom }
-        if record["type"] as? String == "ai-title" { made = record["aiTitle"] as? String ?? made }
+/// Claude made (ai-title). It searches bytes with memmem and parses only the lines that hold a marker: a long
+/// session's transcript is tens of MB, and splitting it as a String delayed the box by seconds.
+public func claudeTitle(fromTranscript transcript: Data) -> String? {
+    func last(_ type: String, _ key: String) -> String? {
+        let marker = Array("\"\(type)\"".utf8)
+        var found: String?
+        transcript.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            guard let base = bytes.baseAddress else { return }
+            var from = 0
+            while from < bytes.count, let hit = memmem(base + from, bytes.count - from, marker, marker.count) {
+                let at = base.distance(to: UnsafeRawPointer(hit))
+                let start = bytes[..<at].lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
+                let end = bytes[at...].firstIndex(of: 0x0A) ?? bytes.count
+                if let record = (try? JSONSerialization.jsonObject(with: Data(bytes[start..<end]))) as? [String: Any],
+                    record["type"] as? String == type, let title = record[key] as? String
+                {
+                    found = title
+                }
+                from = end
+            }
+        }
+        return found
     }
-    return custom ?? made
+    return last("custom-title", "customTitle") ?? last("ai-title", "aiTitle")
 }
 
 /// Long text keeps its start and end, which say the most for folders and titles.
