@@ -2,7 +2,9 @@ import AppKit
 import Core
 
 // The op wrapper starts this about a second after op, while op still waits (most likely on the
-// 1Password prompt), and kills it when op exits. Usage: op-whoasked -- <op arguments>
+// 1Password prompt), and kills it when op exits. It shows only while the prompt
+// is on screen and leaves once that prompt closes.
+// Usage: op-whoasked -- <op arguments>
 // Without "--" it runs as an app: the settings window, or with --check-updates a quiet update check.
 let launchArgs = Array(CommandLine.arguments.dropFirst())
 if launchArgs.first != "--" { AppMode.run(checkOnly: launchArgs.first == "--check-updates") }
@@ -200,6 +202,7 @@ func flipped(_ rect: CGRect) -> CGRect {
 }
 
 var logged = false
+var pollsWithoutPrompt = 0
 
 func place() {
     if getppid() == 1 { exit(0) }  // the wrapper died without killing us
@@ -208,15 +211,21 @@ func place() {
         logged = true
         logRequest()
     }
-    let anchor = prompt.map { flipped($0) }.map { CGPoint(x: $0.midX, y: $0.midY) } ?? NSEvent.mouseLocation
+    // An answered prompt ends the box, though op can run on (op run's command, a slow fetch). The box waits about a
+    // second first, in case 1Password replaces its prompt window.
+    pollsWithoutPrompt = prompt == nil ? pollsWithoutPrompt + 1 : 0
+    if logged, pollsWithoutPrompt >= 3 { exit(0) }
+    // No prompt, no box: op can run long without one (an authorized op run), and a box by itself names nothing.
+    guard let prompt else { return panel.orderOut(nil) }
+    let anchor = CGPoint(x: flipped(prompt).midX, y: flipped(prompt).midY)
     let screen = NSScreen.screens.first { $0.frame.contains(anchor) } ?? NSScreen.screens.first
     guard let screen else { return }
     let frame = panelFrame(prompt: prompt, panel: panel.frame.size, screen: flipped(screen.visibleFrame))
     panel.setFrame(flipped(frame), display: true)
+    panel.orderFrontRegardless()
 }
 
 place()
-panel.orderFrontRegardless()
 Task {
     while true {
         try? await Task.sleep(for: .milliseconds(300))
