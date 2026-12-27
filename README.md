@@ -31,7 +31,7 @@ To remove op-whoasked, select **Remove op command**, then move the app to the Tr
 
 ## How it works
 
-- The wrapper has the same name as the real `op` and comes first on `PATH`, so every program that runs `op` by name runs the wrapper. It starts the real `op`. If `op` still runs after one second, it starts the box. When `op` exits, it stops the box.
+- The wrapper has the same name as the real `op` and comes first on `PATH`, so every program that runs `op` by name runs the wrapper. It starts the real `op`. If `op` still runs after one second, it starts the box. The box shows only while a 1Password prompt is on screen, and closes about a second after the prompt closes. `op run` keeps running its command after you answer, but the box does not stay for it.
 - The box collects the details itself: the parent processes, the current folder and, in Rex, the session and tab names from the `rex` command. It shows only the `op` subcommand (`op item get`), never item names, references or values.
 - The box sits beside the 1Password prompt. It never takes focus and ignores the mouse.
 
