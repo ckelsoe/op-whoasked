@@ -95,7 +95,7 @@ func claudeSessionName() -> String? {
     let projects = (env["CLAUDE_CONFIG_DIR"] ?? home + "/.claude") + "/projects"
     for folder in (try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [] {
         let path = "\(projects)/\(folder)/\(id).jsonl"
-        if let transcript = try? String(contentsOfFile: path, encoding: .utf8) {
+        if let transcript = try? Data(contentsOf: URL(fileURLWithPath: path), options: .alwaysMapped) {
             return claudeTitle(fromTranscript: transcript)
         }
     }
