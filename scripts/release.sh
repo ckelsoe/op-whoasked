@@ -3,7 +3,8 @@
 # tests, builds and signs, notarizes and staples the app, then uploads a zip with release-notes/v<version>.md
 # and the Sparkle feed (appcast.xml), signed with the key in the 1Password Environment "code-signing".
 #   scripts/release.sh
-# NOTARY_PROFILE names the notarytool keychain profile (default cfm-notary). Needs op, signed in.
+# NOTARY_PROFILE names the notarytool keychain profile (default cfm-notary). Needs op, and the service account
+# token in the login Keychain item kelsoe-code-signing.
 # Run it from a clean main that is pushed: the tag goes on the commit GitHub has.
 set -euo pipefail
 
@@ -26,8 +27,11 @@ app="build.noindex/op-whoasked.app"
 zip="build.noindex/op-whoasked-$version.zip"
 sparkle=.build/artifacts/sparkle/Sparkle/bin
 # The Sparkle key is in the 1Password Environment "code-signing". Check for it and the tools before notarizing.
+# The code-signing service account opens it with no 1Password prompt; only op gets the account's token.
 ed_key() {
-  op environment secret get SPARKLE_ED_PRIVATE_KEY --environment btgcww4afvvpxhocqozd36vthe --reveal --format json |
+  local token
+  token=$(security find-generic-password -s kelsoe-code-signing -w) || return 1
+  OP_SERVICE_ACCOUNT_TOKEN=$token op environment secret get SPARKLE_ED_PRIVATE_KEY --environment btgcww4afvvpxhocqozd36vthe --reveal --format json |
     plutil -extract value raw -o - -
 }
 [[ -x $sparkle/generate_appcast && -x $sparkle/sign_update ]] || { echo "Sparkle tools missing in $sparkle." >&2; exit 1; }
