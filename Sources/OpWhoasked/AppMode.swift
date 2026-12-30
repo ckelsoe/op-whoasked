@@ -12,8 +12,28 @@ enum AppMode {
     static var menuBarOn: Bool { UserDefaults.standard.bool(forKey: menuBarKey) }
     static let allowedAppsKey = "AllowedApps"
     static let askedAppsKey = "AskedApps"
-    /// The name of the sound a new prompt plays; none when absent or empty.
-    static let soundKey = "PromptSound"
+    /// The sound a new prompt plays: a Mac sound's name ("Glass") or a loud tone's path. None when absent or empty.
+    nonisolated static let soundKey = "PromptSound"
+    /// From 0 to 1, where 1 is the Mac's own volume.
+    nonisolated static let volumeKey = "PromptSoundVolume"
+    /// iPhone tones that macOS comes with, each louder than all its alert sounds. A later macOS can move them.
+    static let loudTones = [
+        "Ringtones/Alarm", "AlertTones/Classic/Alert", "Ringtones/Bark", "AlertTones/Classic/Choo Choo",
+        "Ringtones/Digital", "AlertTones/Classic/Horn", "Ringtones/Old Car Horn", "Ringtones/Old Phone",
+        "Ringtones/Radar", "Ringtones/Sonar",
+    ].map { "/System/Library/PrivateFrameworks/ToneLibrary.framework/Resources/\($0).m4r" }
+    /// Held here because a sound that nothing holds stops. The box and the settings window are separate processes,
+    /// and each plays from one place.
+    nonisolated(unsafe) private(set) static var playing: NSSound?
+
+    /// Plays the chosen sound at the chosen volume, in place of one that still plays.
+    nonisolated static func playSound() {
+        playing?.stop()
+        let sound = UserDefaults.standard.string(forKey: soundKey) ?? ""
+        playing = sound.hasPrefix("/") ? NSSound(contentsOfFile: sound, byReference: true) : NSSound(named: sound)
+        playing?.volume = Float(UserDefaults.standard.object(forKey: volumeKey) as? Double ?? 1)
+        playing?.play()
+    }
 
     /// The apps to show the box for. Until the app first starts after 0.2.2, they are still in the old text file.
     static var allowedAppNames: Set<String> {
@@ -465,6 +485,7 @@ struct SettingsView: View {
     @State private var problem: String?
     @AppStorage(AppMode.menuBarKey) private var menuBar = false
     @AppStorage(AppMode.soundKey) private var sound = ""
+    @AppStorage(AppMode.volumeKey) private var volume = 1.0
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginProblem: String?
 
@@ -501,10 +522,27 @@ struct SettingsView: View {
             Section {
                 Picker("Play a sound when 1Password asks", selection: $sound) {
                     Text("None").tag("")
-                    Divider()
-                    ForEach(systemSounds, id: \.self) { Text($0) }
+                    Section("Loud") {
+                        ForEach(AppMode.loudTones.filter(FileManager.default.fileExists), id: \.self) {
+                            Text(fileTitle($0))
+                        }
+                    }
+                    Section("Mac sounds") {
+                        ForEach(systemSounds, id: \.self) { Text($0) }
+                    }
                 }
-                .onChange(of: sound) { NSSound(named: sound)?.play() }  // a preview of the choice
+                .onChange(of: sound) { AppMode.playSound() }  // a preview of the choice
+                if !sound.isEmpty {
+                    Slider(value: $volume, in: 0.1...1) {
+                        Text("Volume")
+                    } minimumValueLabel: {
+                        Image(systemName: "speaker.fill")
+                    } maximumValueLabel: {
+                        Image(systemName: "speaker.wave.3.fill")
+                    } onEditingChanged: { editing in
+                        if !editing { AppMode.playSound() }
+                    }
+                }
             }
             Section("Menu bar") {
                 Toggle(
@@ -534,6 +572,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize()
+        .onDisappear { AppMode.playing?.stop() }  // a long tone's preview
         .task {
             checksAutomatically = updater.automaticallyChecksForUpdates
             refresh()
@@ -576,7 +615,11 @@ struct SettingsView: View {
     /// The sounds macOS comes with, by the names `NSSound(named:)` takes.
     private var systemSounds: [String] {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []
-        return files.map { ($0 as NSString).deletingPathExtension }.sorted()
+        return files.map(fileTitle).sorted()
+    }
+
+    private func fileTitle(_ path: String) -> String {
+        URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
     }
 
     /// Installed terminals from `knownTerminals`, with the name the box matches in the process tree.

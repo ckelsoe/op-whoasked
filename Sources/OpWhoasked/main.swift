@@ -211,8 +211,7 @@ func place() {
         logged = true
         logRequest()
         // Off the main thread: starting the audio takes about 0.2 s, which would delay the box.
-        let sound = UserDefaults.standard.string(forKey: AppMode.soundKey) ?? ""
-        Task.detached { NSSound(named: sound)?.play() }
+        Task.detached { AppMode.playSound() }
     }
     // An answered prompt ends the box, though op can run on (op run's command, a slow fetch). The box waits about a
     // second first, in case 1Password replaces its prompt window.
