@@ -12,6 +12,8 @@ enum AppMode {
     static var menuBarOn: Bool { UserDefaults.standard.bool(forKey: menuBarKey) }
     static let allowedAppsKey = "AllowedApps"
     static let askedAppsKey = "AskedApps"
+    /// The name of the sound a new prompt plays; none when absent or empty.
+    static let soundKey = "PromptSound"
 
     /// The apps to show the box for. Until the app first starts after 0.2.2, they are still in the old text file.
     static var allowedAppNames: Set<String> {
@@ -462,6 +464,7 @@ struct SettingsView: View {
     @State private var checksAutomatically = false
     @State private var problem: String?
     @AppStorage(AppMode.menuBarKey) private var menuBar = false
+    @AppStorage(AppMode.soundKey) private var sound = ""
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginProblem: String?
 
@@ -494,6 +497,14 @@ struct SettingsView: View {
                     }
                 }
                 Button("Add App…", action: addApp)
+            }
+            Section {
+                Picker("Play a sound when 1Password asks", selection: $sound) {
+                    Text("None").tag("")
+                    Divider()
+                    ForEach(systemSounds, id: \.self) { Text($0) }
+                }
+                .onChange(of: sound) { NSSound(named: sound)?.play() }  // a preview of the choice
             }
             Section("Menu bar") {
                 Toggle(
@@ -560,6 +571,12 @@ struct SettingsView: View {
         }
         refresh()
         Task { shellFinds = await whichOp() }
+    }
+
+    /// The sounds macOS comes with, by the names `NSSound(named:)` takes.
+    private var systemSounds: [String] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []
+        return files.map { ($0 as NSString).deletingPathExtension }.sorted()
     }
 
     /// Installed terminals from `knownTerminals`, with the name the box matches in the process tree.

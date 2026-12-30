@@ -56,6 +56,12 @@ No terminal needs other settings, and you never type an app name:
 
 The list is kept in op-whoasked's settings. Versions before 0.2.2 kept it in `~/.config/op-whoasked/apps.txt`; the app moves that list into its settings when it starts, then deletes the file.
 
+## Play a sound
+
+To hear each request, open op-whoasked and choose a sound under **Play a sound when 1Password asks**. The menu lists the sounds that come with macOS, and plays each one as you choose it. The default is **None**.
+
+The sound plays once when the 1Password prompt appears, and only for the terminals you turned on. It stops early if `op` ends first.
+
 ## Limits
 
 - The box shows only for `op` called by name. It does not show for prompts from the 1Password SSH agent, the browser extension or the 1Password SDKs. It also does not show for a program that runs the real `op` by its full path, or one that starts outside a shell (launchd, cron, Finder).
