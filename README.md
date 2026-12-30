@@ -58,9 +58,14 @@ The list is kept in op-whoasked's settings. Versions before 0.2.2 kept it in `~/
 
 ## Play a sound
 
-To hear each request, open op-whoasked and choose a sound under **Play a sound when 1Password asks**. The menu lists the sounds that come with macOS, and plays each one as you choose it. The default is **None**.
+To hear each request, open op-whoasked and choose a sound under **Play a sound when 1Password asks**. It plays each one as you choose it. The default is **None**.
 
-The sound plays once when the 1Password prompt appears, and only for the terminals you turned on. It stops early if `op` ends first.
+- **Loud** lists iPhone tones that come with macOS. They are the easiest to notice: each is louder than all the Mac sounds. **Old Car Horn** is the loudest. **Alarm**, **Digital** and **Old Phone** are the longest, at 8 to 19 seconds.
+- **Mac sounds** lists the short alert sounds, such as **Glass** and **Hero**.
+
+**Volume** sets how loud the sound is. Its highest setting is your Mac's own volume, so turn up the Mac if you need more.
+
+The sound plays once when the 1Password prompt appears, and only for the terminals you turned on. It stops about a second after you answer.
 
 ## Limits
 
